@@ -48,6 +48,17 @@
     data.filters.barber !== null
   )
 
+  const exportHref = $derived.by(() => {
+    const p = new URLSearchParams()
+    if (data.filters.status) p.set('status', data.filters.status)
+    if (data.filters.date) {
+      p.set('from', data.filters.date)
+      p.set('to', data.filters.date)
+    }
+    const qs = p.toString()
+    return `/admin/bookings/export${qs ? `?${qs}` : ''}`
+  })
+
   function setFilter(key: 'status' | 'date' | 'barber', value: string | null) {
     const params = new URLSearchParams()
     if (data.filters.status) params.set('status', data.filters.status)
@@ -110,6 +121,8 @@
           {/each}
         </select>
       {/if}
+
+      <a href={exportHref} class="export-btn" download>Export CSV</a>
     </div>
   </div>
 
@@ -521,6 +534,32 @@
       color: var(--color-text);
       border-color: var(--color-text-subtle);
       background: var(--color-surface-hover);
+    }
+  }
+
+  /* ── Export button ─────────────────────────────────── */
+
+  .export-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    color: var(--color-text-muted);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: var(--transition);
+    margin-left: auto;
+
+    &:hover {
+      color: var(--color-text);
+      border-color: var(--color-text-subtle);
+      background: var(--color-surface-hover);
+      text-decoration: none;
     }
   }
 </style>
