@@ -1,6 +1,11 @@
 <script lang="ts">
   import { afterNavigate } from '$app/navigation'
   import { page } from '$app/stores'
+  import LineChart from '$lib/components/charts/LineChart.svelte'
+  import BarChart from '$lib/components/charts/BarChart.svelte'
+  import RingChart from '$lib/components/charts/RingChart.svelte'
+  import type { LineDataset } from '$lib/components/charts/LineChart.svelte'
+  import type { RingSegment } from '$lib/components/charts/RingChart.svelte'
   import type { PageData } from './$types'
 
   let { data }: { data: PageData } = $props()
@@ -19,14 +24,64 @@
   let fromDate = $state(data.from.slice(0, 10))
   let toDate   = $state(data.to.slice(0, 10))
 
+  afterNavigate(() => {
+    fromDate = data.from.slice(0, 10)
+    toDate   = data.to.slice(0, 10)
+  })
+
   function fmtAxisDate(d: string): string {
     return new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', {
       day: 'numeric', month: 'short', timeZone: 'UTC',
     })
   }
 
+  // ── Chart data ─────────────────────────────────────────
+
+  const lineLabels = $derived(data.bookingsOverTime.map(d => fmtAxisDate(d.day)))
+
+  const bookingDatasets = $derived<LineDataset[]>([
+    {
+      label: 'Total',
+      data: data.bookingsOverTime.map(d => d.total),
+      color: 'var(--color-primary)',
+      fill: true,
+    },
+    {
+      label: 'Completed',
+      data: data.bookingsOverTime.map(d => d.completed),
+      color: '#22c55e',
+      fill: false,
+    },
+  ])
+
+  const revenueDatasets = $derived<LineDataset[]>([
+    {
+      label: 'Revenue',
+      data: data.bookingsOverTime.map(d => +(d.revenue_pence / 100).toFixed(2)),
+      color: '#f59e0b',
+      fill: true,
+    },
+  ])
+
+  const noRevenue = $derived(data.bookingsOverTime.every(d => d.revenue_pence === 0))
+
+  const breakdownSegments = $derived<RingSegment[]>([
+    { label: 'Completed', value: data.summary.completed,                                                                                          color: '#22c55e' },
+    { label: 'No-show',   value: data.summary.no_shows,                                                                                           color: '#ef4444' },
+    { label: 'Cancelled', value: data.summary.cancelled,                                                                                          color: '#71717a' },
+    { label: 'Other',     value: Math.max(0, data.summary.total - data.summary.completed - data.summary.no_shows - data.summary.cancelled),        color: '#f59e0b' },
+  ])
+
+  const retentionSegments = $derived<RingSegment[]>([
+    { label: 'New',       value: data.retention.new_customers,       color: 'var(--color-primary)' },
+    { label: 'Returning', value: data.retention.returning_customers, color: '#a1a1aa'              },
+  ])
+
+  // ── Stat cards ─────────────────────────────────────────
+
   type StatCard = { label: string; value: string; sub?: string }
-  function buildStatCards(): StatCard[] {
+
+  const statCards = $derived.by((): StatCard[] => {
     const s   = data.summary
     const r   = data.revenue
     const ret = data.retention
@@ -47,210 +102,6 @@
       )
     }
     return cards
-  }
-
-  const statCards = $derived(buildStatCards())
-
-  // Canvas refs — no $state needed; only read after mount inside initCharts
-  let cvBookings:  HTMLCanvasElement | null = null
-  let cvRevenue:   HTMLCanvasElement | null = null
-  let cvServices:  HTMLCanvasElement | null = null
-  let cvBreakdown: HTMLCanvasElement | null = null
-  let cvRetention: HTMLCanvasElement | null = null
-
-  type ChartLike = { destroy(): void }
-  let charts: ChartLike[] = []
-
-  function destroyCharts() {
-    for (const c of charts) c.destroy()
-    charts = []
-  }
-
-  async function initCharts() {
-    destroyCharts()
-
-    const { Chart, registerables } = await import('chart.js')
-    Chart.register(...registerables)
-
-    const brand    = getComputedStyle(document.documentElement).getPropertyValue('--color-primary').trim() || '#2d5a27'
-    const grid     = 'rgba(0,0,0,0.06)'
-    const tick     = '#71717a'
-    const tooltip  = { backgroundColor: '#18181b', titleColor: '#e5e7eb', bodyColor: '#9ca3af', padding: 10 }
-    const legend   = { labels: { color: tick, boxWidth: 12, font: { size: 12 } } }
-    const labels   = data.bookingsOverTime.map(d => fmtAxisDate(d.day))
-    const nPoints  = labels.length > 30 ? 0 : 3
-
-    // 1. Bookings over time
-    if (cvBookings) {
-      charts.push(new Chart(cvBookings, {
-        type: 'line',
-        data: {
-          labels,
-          datasets: [
-            {
-              label: 'Total',
-              data: data.bookingsOverTime.map(d => d.total),
-              borderColor: brand,
-              backgroundColor: `${brand}22`,
-              fill: true,
-              tension: 0.3,
-              pointRadius: nPoints,
-            },
-            {
-              label: 'Completed',
-              data: data.bookingsOverTime.map(d => d.completed),
-              borderColor: '#22c55e',
-              backgroundColor: 'transparent',
-              fill: false,
-              tension: 0.3,
-              pointRadius: nPoints,
-            },
-          ],
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { tooltip, legend },
-          scales: {
-            x: { ticks: { color: tick, maxTicksLimit: 12 }, grid: { color: grid } },
-            y: { ticks: { color: tick, stepSize: 1 }, grid: { color: grid }, beginAtZero: true },
-          },
-        },
-      }))
-    }
-
-    // 2. Revenue over time
-    if (cvRevenue) {
-      charts.push(new Chart(cvRevenue, {
-        type: 'line',
-        data: {
-          labels,
-          datasets: [{
-            label: 'Revenue',
-            data: data.bookingsOverTime.map(d => +(d.revenue_pence / 100).toFixed(2)),
-            borderColor: '#f59e0b',
-            backgroundColor: '#f59e0b22',
-            fill: true,
-            tension: 0.3,
-            pointRadius: nPoints,
-          }],
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { tooltip, legend: { display: false } },
-          scales: {
-            x: { ticks: { color: tick, maxTicksLimit: 12 }, grid: { color: grid } },
-            y: {
-              ticks: { color: tick, callback: (v: unknown) => `£${v}` },
-              grid: { color: grid },
-              beginAtZero: true,
-            },
-          },
-        },
-      }))
-    }
-
-    // 3. Popular services (horizontal bar)
-    if (cvServices && data.popularServices.length) {
-      charts.push(new Chart(cvServices, {
-        type: 'bar',
-        data: {
-          labels: data.popularServices.map(s => s.name),
-          datasets: [{
-            label: 'Bookings',
-            data: data.popularServices.map(s => s.booking_count),
-            backgroundColor: `${brand}cc`,
-            borderColor: brand,
-            borderWidth: 1,
-            borderRadius: 4,
-          }],
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          indexAxis: 'y' as const,
-          plugins: { tooltip, legend: { display: false } },
-          scales: {
-            x: { ticks: { color: tick, stepSize: 1 }, grid: { color: grid }, beginAtZero: true },
-            y: { ticks: { color: tick } },
-          },
-        },
-      }))
-    }
-
-    // Shared inline plugin for doughnut center total
-    const centerText = {
-      id: 'centerText',
-      beforeDraw(chart: { config: { type: string }; data: { datasets: { data: number[] }[] }; ctx: CanvasRenderingContext2D; chartArea: { left: number; right: number; top: number; bottom: number } | null }) {
-        if (chart.config.type !== 'doughnut' || !chart.chartArea) return
-        const { ctx, chartArea } = chart
-        const cx = (chartArea.left + chartArea.right) / 2
-        const cy = (chartArea.top + chartArea.bottom) / 2
-        const total = chart.data.datasets[0]?.data.reduce((a, b) => a + b, 0) ?? 0
-        ctx.save()
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillStyle = '#18181b'
-        ctx.font = 'bold 22px system-ui, sans-serif'
-        ctx.fillText(String(total), cx, cy)
-        ctx.restore()
-      },
-    }
-
-    const doughnutOptions = {
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: '65%',
-      plugins: {
-        tooltip,
-        legend: { position: 'bottom' as const, labels: { color: tick, boxWidth: 12, padding: 16, font: { size: 12 } } },
-      },
-    }
-
-    // 4. Booking breakdown
-    if (cvBreakdown && data.summary.total > 0) {
-      const s = data.summary
-      charts.push(new Chart(cvBreakdown, {
-        type: 'doughnut',
-        data: {
-          labels: ['Completed', 'No-show', 'Cancelled', 'Other'],
-          datasets: [{
-            data: [s.completed, s.no_shows, s.cancelled, Math.max(0, s.total - s.completed - s.no_shows - s.cancelled)],
-            backgroundColor: ['#22c55e', '#ef4444', '#71717a', '#f59e0b'],
-            borderWidth: 0,
-            hoverOffset: 4,
-          }],
-        },
-        options: doughnutOptions,
-        plugins: [centerText],
-      }))
-    }
-
-    // 5. Retention
-    const retTotal = data.retention.new_customers + data.retention.returning_customers
-    if (cvRetention && retTotal > 0) {
-      charts.push(new Chart(cvRetention, {
-        type: 'doughnut',
-        data: {
-          labels: ['New', 'Returning'],
-          datasets: [{
-            data: [data.retention.new_customers, data.retention.returning_customers],
-            backgroundColor: [brand, '#a1a1aa'],
-            borderWidth: 0,
-            hoverOffset: 4,
-          }],
-        },
-        options: doughnutOptions,
-        plugins: [centerText],
-      }))
-    }
-  }
-
-  afterNavigate(async () => {
-    fromDate = data.from.slice(0, 10)
-    toDate   = data.to.slice(0, 10)
-    await initCharts()
   })
 </script>
 
@@ -267,7 +118,7 @@
   <div class="range-bar" role="group" aria-label="Date range">
     {#each RANGES as opt}
       <a
-        href={opt.value === 'custom' ? `?range=custom` : `?range=${opt.value}`}
+        href="?range={opt.value}"
         class="range-btn"
         class:range-btn--active={activeRange === opt.value}
       >{opt.label}</a>
@@ -300,63 +151,45 @@
     {/each}
   </div>
 
-  <div class="chart-card">
-    <h2 class="chart-card__title">Bookings over time</h2>
-    <div class="chart-wrap">
-      {#if data.bookingsOverTime.length === 0}
-        <p class="chart-empty">No data for this period</p>
-      {:else}
-        <canvas bind:this={cvBookings}></canvas>
-      {/if}
-    </div>
-  </div>
+  <LineChart
+    title="Bookings over time"
+    labels={lineLabels}
+    datasets={bookingDatasets}
+    emptyMessage="No data for this period"
+  />
 
-  <div class="chart-card">
-    <h2 class="chart-card__title">Revenue over time</h2>
-    <div class="chart-wrap">
-      {#if data.bookingsOverTime.every(d => d.revenue_pence === 0)}
-        <p class="chart-empty">No completed bookings in this period</p>
-      {:else}
-        <canvas bind:this={cvRevenue}></canvas>
-      {/if}
-    </div>
-  </div>
+  <LineChart
+    title="Revenue over time"
+    labels={lineLabels}
+    datasets={revenueDatasets}
+    yTickPrefix="£"
+    showLegend={false}
+    empty={noRevenue}
+    emptyMessage="No completed bookings in this period"
+  />
 
   <div class="chart-grid-3">
+    <BarChart
+      title="Popular services"
+      labels={data.popularServices.map(s => s.name)}
+      values={data.popularServices.map(s => s.booking_count)}
+      empty={data.popularServices.length === 0}
+      emptyMessage="No bookings in this period"
+    />
 
-    <div class="chart-card">
-      <h2 class="chart-card__title">Popular services</h2>
-      <div class="chart-wrap chart-wrap--tall">
-        {#if data.popularServices.length === 0}
-          <p class="chart-empty">No bookings in this period</p>
-        {:else}
-          <canvas bind:this={cvServices}></canvas>
-        {/if}
-      </div>
-    </div>
+    <RingChart
+      title="Booking breakdown"
+      segments={breakdownSegments}
+      empty={data.summary.total === 0}
+      emptyMessage="No bookings in this period"
+    />
 
-    <div class="chart-card">
-      <h2 class="chart-card__title">Booking breakdown</h2>
-      <div class="chart-wrap chart-wrap--doughnut">
-        {#if data.summary.total === 0}
-          <p class="chart-empty">No bookings in this period</p>
-        {:else}
-          <canvas bind:this={cvBreakdown}></canvas>
-        {/if}
-      </div>
-    </div>
-
-    <div class="chart-card">
-      <h2 class="chart-card__title">Customer retention</h2>
-      <div class="chart-wrap chart-wrap--doughnut">
-        {#if data.retention.new_customers + data.retention.returning_customers === 0}
-          <p class="chart-empty">No customers in this period</p>
-        {:else}
-          <canvas bind:this={cvRetention}></canvas>
-        {/if}
-      </div>
-    </div>
-
+    <RingChart
+      title="Customer retention"
+      segments={retentionSegments}
+      empty={data.retention.new_customers + data.retention.returning_customers === 0}
+      emptyMessage="No customers in this period"
+    />
   </div>
 
 </div>
@@ -371,6 +204,13 @@
     gap: var(--space-6);
   }
 
+  @media (max-width: 640px) {
+    .analytics {
+      padding: var(--space-4) var(--space-3);
+      gap: var(--space-4);
+    }
+  }
+
   .analytics__header h1 {
     font-size: var(--font-size-2xl);
     font-weight: 700;
@@ -380,11 +220,17 @@
 
   .range-bar {
     display: flex;
-    width: max-content;
+    max-width: 100%;
+    overflow-x: auto;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
-    overflow: hidden;
-    flex-wrap: wrap;
+    width: max-content;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
   }
 
   .range-btn {
@@ -482,9 +328,16 @@
     gap: var(--space-4);
   }
 
-  @media (max-width: 768px) {
+  @media (max-width: 900px) {
     .stats-grid {
       grid-template-columns: repeat(2, 1fr);
+      gap: var(--space-3);
+    }
+  }
+
+  @media (max-width: 400px) {
+    .stats-grid {
+      grid-template-columns: 1fr;
     }
   }
 
@@ -496,6 +349,12 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
+  }
+
+  @media (max-width: 640px) {
+    .stat-card {
+      padding: var(--space-3) var(--space-4);
+    }
   }
 
   .stat-card__value {
@@ -515,64 +374,32 @@
     color: var(--color-text-subtle);
   }
 
-  /* ── Chart cards ─────────────────────────────────── */
-
-  .chart-card {
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    padding: var(--space-6);
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
-  .chart-card__title {
-    font-size: var(--font-size-base);
-    font-weight: 600;
-    color: var(--color-text);
-  }
-
-  .chart-wrap {
-    position: relative;
-    height: 280px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    & canvas {
-      position: absolute;
-      inset: 0;
-      width: 100% !important;
-      height: 100% !important;
-    }
-  }
-
-  .chart-wrap--tall {
-    height: 260px;
-  }
-
-  .chart-wrap--doughnut {
-    height: 300px;
-  }
-
-  .chart-empty {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-subtle);
-    text-align: center;
-  }
-
   /* ── 3-col chart grid ────────────────────────────── */
 
   .chart-grid-3 {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: 1fr;
     gap: var(--space-4);
   }
 
-  @media (max-width: 1024px) {
+  @media (min-width: 640px) {
     .chart-grid-3 {
-      grid-template-columns: 1fr;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    /* Services bar spans full width; two ring charts share the row below */
+    .chart-grid-3 > :first-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .chart-grid-3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .chart-grid-3 > :first-child {
+      grid-column: auto;
     }
   }
 </style>
