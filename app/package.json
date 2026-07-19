@@ -42,6 +42,7 @@
 	},
 	"dependencies": {
 		"@supabase/ssr": "^0.10.2",
-		"@supabase/supabase-js": "^2.103.0"
+		"@supabase/supabase-js": "^2.103.0",
+		"chart.js": "^4.5.1"
 	}
 }
