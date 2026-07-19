@@ -148,8 +148,8 @@ export const load: PageServerLoad = async ({ parent, url }) => {
   for (const b of bookings) {
     const name = b.services?.name
     if (!name) continue
-    if (!serviceMap.has(b.service_id)) serviceMap.set(b.service_id, { name, booking_count: 0, completed_count: 0 })
-    const s = serviceMap.get(b.service_id)!
+    let s = serviceMap.get(b.service_id)
+    if (!s) { s = { name, booking_count: 0, completed_count: 0 }; serviceMap.set(b.service_id, s) }
     s.booking_count++
     if (b.status === 'completed') s.completed_count++
   }
@@ -161,8 +161,8 @@ export const load: PageServerLoad = async ({ parent, url }) => {
   const dayMap = new Map<string, { day: string; total: number; completed: number; revenue_pence: number }>()
   for (const b of bookings) {
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(b.start_at))
-    if (!dayMap.has(day)) dayMap.set(day, { day, total: 0, completed: 0, revenue_pence: 0 })
-    const d = dayMap.get(day)!
+    let d = dayMap.get(day)
+    if (!d) { d = { day, total: 0, completed: 0, revenue_pence: 0 }; dayMap.set(day, d) }
     d.total++
     if (b.status === 'completed') {
       d.completed++
