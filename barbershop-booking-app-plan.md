@@ -1,6 +1,6 @@
 # Barbershop Booking App — Full Technical Plan
 
-> **Stack:** SvelteKit · Supabase · Brevo · Stripe (later)  
+> **Stack:** SvelteKit · Supabase · Resend · Stripe (later)  
 > **Scope:** UK-only, single timezone (`Europe/London`)  
 > **MVP Target:** Solo barber / single chair, expandable to multi-chair shops
 
@@ -14,7 +14,7 @@
 4. [Booking State Machine](#4-booking-state-machine)
 5. [SvelteKit Route Structure](#5-sveltekit-route-structure)
 6. [Supabase Edge Functions](#6-supabase-edge-functions)
-7. [Brevo Integration Points](#7-brevo-integration-points)
+7. [Resend Email Templates](#7-resend-email-templates)
 8. [Row Level Security Strategy](#8-row-level-security-strategy)
 9. [Solo → Multi Expansion Path](#9-solo--multi-expansion-path)
 10. [Feature List by Priority](#10-feature-list-by-priority)
@@ -29,7 +29,7 @@
 | Frontend | SvelteKit (SSR + client routing) |
 | Backend / DB | Supabase (Postgres + RLS + Edge Functions) |
 | Auth | Supabase Auth (email/password, magic link, guest flow) |
-| Email / SMS / WhatsApp | Brevo (transactional + scheduled) |
+| Email | Resend (transactional) |
 | Payments (later) | Stripe |
 | Hosting | Netlify |
 
@@ -212,10 +212,14 @@ start_at            timestamptz
 end_at              timestamptz        -- derived: start_at + service.duration
 notes               text               -- customer-facing notes
 internal_notes      text               -- owner/barber only
-cancellation_reason text
-deposit_paid_pence  int DEFAULT 0
-created_at          timestamptz
-updated_at          timestamptz
+cancellation_reason             text
+deposit_paid_pence              int DEFAULT 0
+discount_code_id                uuid → discount_codes NULL
+discount_amount_pence           integer NULL
+loyalty_tier_id                 uuid → loyalty_reward_tiers NULL
+loyalty_discount_amount_pence   integer NULL
+created_at                      timestamptz
+updated_at                      timestamptz
 ```
 
 ### `waitlist`
@@ -282,15 +286,37 @@ sent_at    timestamptz  -- defaults to now()
 
 ### `discount_codes`
 ```sql
-id          uuid PK
-shop_id     uuid → shops
-code        text UNIQUE
-type        text               -- 'percent' | 'fixed_pence'
-value       int
-max_uses    int
-uses_count  int DEFAULT 0
-expires_at  timestamptz
-is_active   boolean
+id                     uuid PK
+shop_id                uuid → shops
+code                   text               -- normalised to uppercase; UNIQUE per shop
+description            text
+discount_type          text               -- 'percentage' | 'fixed'
+discount_value         integer            -- percentage: 1–100; fixed: pence (e.g. 500 = £5)
+min_spend_pence        integer NULL       -- NULL = no minimum
+max_uses               integer NULL       -- NULL = unlimited
+max_uses_per_customer  integer NULL       -- NULL = unlimited; 1 = single-use per customer
+times_used             integer DEFAULT 0
+valid_from             timestamptz NULL
+valid_until            timestamptz NULL
+is_active              boolean DEFAULT true
+created_at             timestamptz
+-- UNIQUE (shop_id, code)
+```
+
+### `discount_code_services`
+```sql
+discount_code_id  uuid → discount_codes (cascade delete)  PK
+service_id        uuid → services       (cascade delete)  PK
+-- No rows = code applies to all services; one or more rows = restricted to those services
+```
+
+### `discount_code_uses`
+```sql
+id                uuid PK
+discount_code_id  uuid → discount_codes
+customer_id       uuid → customers NULL  -- nullable for guest bookings
+booking_id        uuid → bookings NULL
+used_at           timestamptz
 ```
 
 ### `user_roles`
@@ -346,32 +372,42 @@ src/routes/
 │   ├── book/[slug]/               Public booking flow (guest or authed)
 │   │   ├── +page.svelte           Service → Barber (if multi) → Date/Time → Details
 │   │   └── confirm/               Booking confirmation page
+│   ├── reviews/[slug]/            Public reviews page
 │   ├── login/
 │   ├── register/
-│   └── reviews/[slug]/            Public reviews page
+│   │   └── confirm/               Post-register email-sent confirmation
+│   ├── forgot-password/
+│   ├── reset-password/
+│   ├── signout/
+│   └── auth/callback/             Supabase OAuth / magic-link callback handler
 │
 ├── (customer)/                    Authed customers
 │   ├── dashboard/                 Upcoming + past bookings (tabbed), account settings link
 │   ├── booking/[id]/              Booking detail + cancel action
 │   ├── booking/[id]/review/       Review submission form (completed bookings only)
-│   └── account/                   Profile (name, phone), notification prefs (email/whatsapp/sms)
+│   └── account/                   Profile (name, phone), notification prefs (email)
 │
 ├── (admin)/                       Owner + staff
-│   ├── dashboard/                 Today's bookings, quick stats
+│   ├── dashboard/                 Today's bookings, quick stats, expiry alerts
 │   ├── bookings/
-│   │   ├── +page.svelte           All bookings (filterable list + calendar toggle)
-│   │   └── [id]/                  Booking detail, accept/reject, internal notes
-│   ├── calendar/                  Weekly calendar view
-│   ├── customers/                 Customer list + loyalty points + notes
-│   │   └── [id]/                  Customer detail + loyalty log + manual adjust + redeem points
-│   ├── services/                  CRUD services
-│   ├── barbers/                   CRUD barbers (multi only)
-│   ├── schedule/                  Availability rules + block slots
-│   ├── analytics/                 Charts: bookings, revenue, no-shows
-│   ├── notifications/             Email template preview + history
+│   │   ├── +page.svelte           All bookings (filterable by status / date / barber)
+│   │   ├── [id]/                  Booking detail, accept/reject, internal notes, notification history
+│   │   └── export/                GET endpoint — CSV export with status/date-range filters
+│   ├── calendar/                  Weekly calendar view (bookings positioned by time)
+│   ├── customers/                 Customer list + loyalty points
+│   │   └── [id]/                  Customer detail + loyalty log + manual adjust + redeem
+│   ├── services/                  CRUD services (+ /new, /[id]/edit)
+│   ├── barbers/                   CRUD barbers — multi plan only (not yet built)
+│   ├── schedule/                  Availability rules (per barber, per day, split shifts)
+│   ├── blocked-slots/             One-off + recurring blocked slots, expiry management
+│   ├── analytics/                 Charts: bookings, revenue, popular services, retention
+│   ├── reviews/                   Reviews list + visibility toggle
 │   ├── discount-codes/            CRUD discount codes
 │   └── settings/                  Single page: booking prefs + display settings + branding
 │       └── billing/               Plan management (future Stripe — not yet built)
+│
+└── api/
+    └── validate-discount/         POST endpoint — validates a discount code at booking time
 ```
 
 ---
@@ -461,7 +497,7 @@ The `plan_type` flag on the `shops` table keeps expansion clean and requires no 
 **Customer Side**
 - Book an appointment (select service, barber if multi, date/time)
 - View and cancel their own upcoming bookings
-- Email confirmation on booking and cancellation (Brevo)
+- Email confirmation on booking and cancellation (Resend)
 - Account creation / login (Supabase Auth)
 - Guest booking (no account, just email + magic link)
 
@@ -482,13 +518,13 @@ The `plan_type` flag on the `shops` table keeps expansion clean and requires no 
 ### 👍 Should Have
 
 **Customer Side**
-- Email reminder 24hrs before appointment (Brevo scheduled)
+- Email reminder 24hrs before appointment (Resend via daily cron) ✅ Built (step 7.4)
 - Rescheduling an existing booking
 
 **Owner Side**
 - Mark bookings as completed or no-show
 - Block out time slots (holidays, breaks, days off)
-- Basic analytics — bookings per day/week, popular services
+- Basic analytics — bookings per day/week, popular services ✅ Built (step 8.4)
 - Multiple barbers support (multi plan)
 
 **System**
@@ -508,7 +544,7 @@ The `plan_type` flag on the `shops` table keeps expansion clean and requires no 
 
 **Owner Side**
 - Weekly calendar view
-- Export bookings to CSV
+- Export bookings to CSV ✅ Built (step 8.6)
 - Per-barber schedule management
 - Custom confirmation message templates
 

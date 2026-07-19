@@ -12,9 +12,12 @@ snips/
     src/
       lib/
         components/
-          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge)
+          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent)
           booking/            ← Booking flow specific components
-          admin/              ← Admin dashboard specific components
+          admin/              ← Admin dashboard specific components (ColourRow)
+          charts/             ← Reusable Chart.js chart components (LineChart, BarChart, RingChart)
+          landing/            ← Marketing / landing page components (Hero, Nav, Footer, Button)
+          layout/             ← App shell components (Nav — shared admin nav)
         server/               ← Server-only Supabase clients (never imported in browser code)
         utils/                ← Shared utility/helper functions
       routes/
@@ -470,16 +473,16 @@ Steps completed through build checklist:
 - [x] 8.1 Reviews display (public page + admin visibility toggle)
 - [x] 8.2 Loyalty points tracking — earn on `booking_completed`, admin manual adjust, reward tiers (CRUD in settings), redemption on admin booking detail + customer detail pages, customer dashboard points card with log; amber/green/red colour distinction in log
 - [x] 8.3 Discount codes (CRUD + validation at booking)
-- [ ] 8.4 Analytics dashboard (bookings, revenue, no-shows, popular services)
-- [ ] 8.5 Weekly calendar view in admin
-- [ ] 8.6 CSV export of bookings
+- [x] 8.4 Analytics dashboard — `/admin/analytics`. Range selector (last 7/30/90 days, all time, custom date range). 10 stat cards (+ 2 loyalty when enabled). 5 Chart.js charts: bookings over time (line), revenue over time (line), popular services (horizontal bar), booking breakdown (ring), customer retention (ring). Chart components extracted to `$lib/components/charts/` (LineChart, BarChart, RingChart). Nav link added.
+- [x] 8.5 Weekly calendar view — `/admin/calendar`. Week-at-a-glance grid with prev/next navigation. Bookings positioned by start time using `px/min` scaling; colour-coded by status. Configurable column count (1/3/5/7 days). Shows `earliestStart`/`latestEnd` from availability rules.
+- [x] 8.6 CSV export of bookings — GET `/admin/bookings/export`. Accepts `status`, `from`, `to` query params matching current bookings filter state. 18-column CSV with London-timezone date formatting and proper cell escaping. Export CSV button sits at the right end of the bookings page filter bar.
 - [ ] 8.7 Waitlist feature end-to-end
 - [ ] 8.8 Mobile-optimised colour picker for branding settings
 - [ ] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel
 - [ ] 9+ — Multi-barber expansion
 - [ ] 10+ — Payments (Stripe)
 
-Section 8 is in progress. Steps 8.1, 8.2, and 8.3 are complete. Next step is 8.4 Analytics dashboard.
+Section 8 is in progress. Steps 8.1–8.6 are complete. Next up: 8.7 (waitlist end-to-end), 8.8 (mobile colour picker), or 8.9 (loyalty tier email + notification settings).
 
 ---
 
@@ -576,7 +579,7 @@ All templates use dark-themed inline HTML with brand colour params. No Tailwind,
 - `email_reminders` — controls the 24hr reminder only
 - **NOT** `email_enabled` — that column does not exist
 
-**`notification_log` schema:** `id`, `booking_id`, `customer_id`, `type` (matches template name), `channel` (`'email'`), `status` (`'sent'`), `sent_at`
+**`notification_log` schema:** `id`, `booking_id`, `type`, `channel`, `status`, `sent_at`, `brevo_message_id` (legacy column, unused since Resend migration). Type constraint values: `'confirmation' | 'reminder' | 'accepted' | 'rejected' | 'cancelled' | 'waitlist' | 'review_invite'` — these are short names, **not** the camelCase template file names.
 
 **`send-reminders` cron:** Runs daily at 7am UTC. Queries bookings starting between 23–25hr from now. Deduplicates by checking `notification_log` for an existing `type = 'bookingReminder'` row for that booking. Respects `email_reminders` preference.
 
@@ -621,6 +624,40 @@ data.customers[0]?.first_name   // runtime: customers IS an object, not an array
 ```
 
 The runtime breakdown only shows up visually (fields render as blank/undefined), not as a thrown error, making it easy to miss in testing.
+
+### Analytics Dashboard (Step 8.4)
+
+- Route: `/admin/analytics` — server load uses `parent()` to get `role.shop_id`; no separate auth check needed
+- Date range resolved in `resolveRange()` — returns `{ rangeStart, rangeEnd, activeRange }`. Falls back to last-30 when custom params are invalid
+- London-timezone helpers: `todayInLondon()` (en-CA format), `londonOffset(dateStr)` (probes `shortOffset` part), `londonDateBound(dateStr, endOfDay)`, `shiftLondonDate(dateStr, days)`
+- Four parallel queries via `Promise.all`: bookings (with service/customer joins), prior-period bookings (for retention), shop_preferences (loyalty_enabled flag), loyalty_points_log (conditional)
+- JS-side aggregation only — no SQL RPCs. `Map`-based grouping for service popularity and daily buckets. Non-null assertion banned (JS-0339): use get-then-set pattern on Maps
+- Returns: `{ range, from, to, summary, revenue, popularServices, bookingsOverTime, retention, loyalty, loyaltyEnabled }`
+
+**Chart components** (`$lib/components/charts/`):
+
+| Component | Chart type | Key props |
+|---|---|---|
+| `LineChart.svelte` | `line` | `title`, `labels`, `datasets: LineDataset[]`, `yTickPrefix`, `showLegend`, `empty`, `height` |
+| `BarChart.svelte` | horizontal `bar` | `title`, `labels`, `values`, `barColor`, `empty`, `height` |
+| `RingChart.svelte` | `doughnut` | `title`, `segments: RingSegment[]`, `showTotal`, `empty`, `height` |
+
+- Chart.js is dynamically imported inside `afterNavigate` to avoid SSR errors — never import at the top level
+- `resolveColor(color)` helper in each component resolves `'var(--css-prop)'` strings via `getComputedStyle` at chart-init time so CSS variables work inside Canvas
+- `chart?.destroy()` is always called before re-initialising to prevent memory leaks on range changes
+- `afterNavigate` fires after DOM updates, so canvas refs and reactive props are already current when `initChart()` runs
+- The `--chart-h` CSS custom property sets height; mobile breakpoint clamps to `min(220px, var(--chart-h))`
+
+### CSV Export (Step 8.6)
+
+- Route: `GET /admin/bookings/export` — `+server.ts` at `src/routes/(admin)/admin/bookings/export/`
+- Auth: `event.locals.safeGetSession()` → `getRole(locals.supabase, user.id)` → 403 if not owner
+- Accepts query params: `status` (any valid BookingStatus, or omit for all), `from` (YYYY-MM-DD), `to` (YYYY-MM-DD)
+- 18 columns: ID, Date, Start Time, End Time, First Name, Last Name, Email, Phone, Service, Service Price, Barber, Status, Discount Code, Discount Amount, Loyalty Discount, Final Price, Notes, Created At
+- All datetimes formatted to Europe/London via `Intl.DateTimeFormat`; prices formatted as `£X.XX`
+- CSV escaping: cells containing `,`, `"`, `\n`, or `\r` are wrapped in `"…"`; interior `"` doubled
+- Response headers: `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="bookings-YYYY-MM-DD.csv"`
+- Export CSV button on bookings page is an `<a download>` in the filter controls bar. `exportHref` is a `$derived.by` that mirrors current filter state — maps `filters.date` to both `from` and `to` for single-day exports
 
 ---
 
