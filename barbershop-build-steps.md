@@ -24,7 +24,7 @@
 ## 3 — Public Booking Flow
 - [x] 3.1 Shop landing page (`/book/[slug]`) — page file created, seed data ready for testing
 - [x] 3.2 Service selection step
-- [x] 3.3 Date & time picker (calls `get-available-slots` Edge Function)
+- [x] 3.3 Date & time picker (calls `get-available-slots` Edge Function). Mobile (≤640px): prev/next arrows hidden in favour of one continuous swipeable strip covering the full booking window, sized via JS/`ResizeObserver` so 4 full date cards show with a ~0.25-card peek of the next/previous date at each edge. Desktop keeps the paged 7-day/arrow view unchanged.
 - [x] 3.4 Customer details step (guest or login)
 - [x] 3.5 Booking confirmation page
 - [x] 3.6 Guest magic link email via Resend (`send-guest-booking-link` edge function)
@@ -69,12 +69,12 @@
 
 ## 8 — Polish & V1 Features
 - [x] 8.1 Reviews display (public page + admin visibility toggle)
-- [x] 8.2 Loyalty points tracking (earn on completed bookings, admin manual adjust, reward tiers with redemption on admin booking and customer detail pages, customer dashboard points card with log)
+- [x] 8.2 Loyalty points tracking (earn on completed bookings, admin manual adjust, reward tiers with redemption on admin booking and customer detail pages, customer dashboard points card with log). Refund policy: cancelling a booking that redeemed points shows an amber warning banner + manual "Refund N points" button on the admin booking detail page; rejecting a booking now auto-refunds redeemed points (wrapped in try/catch so a refund failure never blocks the rejection).
 - [x] 8.3 Discount codes (CRUD + validation at booking)
 - [x] 8.4 Analytics dashboard — `/admin/analytics`. Range selector (7d/30d/90d/all/custom). Stat cards, bookings-over-time line chart, revenue line chart, popular services bar chart, booking breakdown ring chart, customer retention ring chart. Conditional loyalty stats. Chart.js components in `$lib/components/charts/` (LineChart, BarChart, RingChart). Nav link added.
 - [x] 8.5 Weekly calendar view — `/admin/calendar`. Week grid with prev/next navigation, bookings positioned by time (px/min scaling), colour-coded by status, configurable column count (1/3/5/7 days).
 - [x] 8.6 CSV export — GET `/admin/bookings/export`. 18 columns, London-timezone formatting, status/date range filters. Export CSV button on bookings list page.
-- [ ] 8.7 Waitlist feature end-to-end
+- [ ] 8.7 Waitlist feature end-to-end (next up)
 - [ ] 8.8 Mobile-optimised colour picker for branding settings
 - [ ] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel
 

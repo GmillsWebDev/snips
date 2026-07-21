@@ -471,7 +471,7 @@ Steps completed through build checklist:
 - [x] 7.4 24hr reminder cron (`send-reminders`) with deduplication via `notification_log`
 - [x] 7.5 Notification log recording; admin booking detail page shows notification history panel
 - [x] 8.1 Reviews display (public page + admin visibility toggle)
-- [x] 8.2 Loyalty points tracking — earn on `booking_completed`, admin manual adjust, reward tiers (CRUD in settings), redemption on admin booking detail + customer detail pages, customer dashboard points card with log; amber/green/red colour distinction in log
+- [x] 8.2 Loyalty points tracking — earn on `booking_completed`, admin manual adjust, reward tiers (CRUD in settings), redemption on admin booking detail + customer detail pages, customer dashboard points card with log; amber/green/red colour distinction in log. Refund policy: manual admin-triggered refund on cancellation, automatic refund on rejection (see "Loyalty Points Refund Policy" below)
 - [x] 8.3 Discount codes (CRUD + validation at booking)
 - [x] 8.4 Analytics dashboard — `/admin/analytics`. Range selector (last 7/30/90 days, all time, custom date range). 10 stat cards (+ 2 loyalty when enabled). 5 Chart.js charts: bookings over time (line), revenue over time (line), popular services (horizontal bar), booking breakdown (ring), customer retention (ring). Chart components extracted to `$lib/components/charts/` (LineChart, BarChart, RingChart). Nav link added.
 - [x] 8.5 Weekly calendar view — `/admin/calendar`. Week-at-a-glance grid with prev/next navigation. Bookings positioned by start time using `px/min` scaling; colour-coded by status. Configurable column count (1/3/5/7 days). Shows `earliestStart`/`latestEnd` from availability rules.
@@ -482,7 +482,7 @@ Steps completed through build checklist:
 - [ ] 9+ — Multi-barber expansion
 - [ ] 10+ — Payments (Stripe)
 
-Section 8 is in progress. Steps 8.1–8.6 are complete. Next up: 8.7 (waitlist end-to-end), 8.8 (mobile colour picker), or 8.9 (loyalty tier email + notification settings).
+Section 8 is in progress. Steps 8.1–8.6 are complete, plus the loyalty refund-on-rejection addition and a mobile date-picker UX pass (see "Key Implementation Details" below). Next up: 8.7 (waitlist end-to-end) — planned for a future session.
 
 ---
 
@@ -495,6 +495,16 @@ Section 8 is in progress. Steps 8.1–8.6 are complete. Next up: 8.7 (waitlist e
 - `get-available-slots` Edge Function generates one slot block per shift row and merges them
 - Schedule page uses debounced auto-save (700ms) for time inputs with per-row spinner and saved/error feedback
 - Day on/off toggle warns admin if upcoming bookings exist on that day before proceeding
+
+### Date Picker — Mobile UX (Public Booking Flow)
+
+`$lib/components/booking/DatePicker.svelte`:
+
+- Desktop: pages through the booking window 7 days at a time via prev/next arrows (`stripDates`, `windowStart` state)
+- Mobile (≤640px, detected via `matchMedia` in an `$effect`, not CSS alone): arrows are hidden and the strip instead renders every date in the booking window (`allDates`, bounded by `booking_window_days`) as one continuously swipeable row — no paging, just scroll
+- Card width and edge padding are computed in JS from the container's measured `clientWidth` (via `ResizeObserver`), not CSS percentages, and exposed as `--mobile-card-w` / `--mobile-peek` custom properties — sized so exactly 4 full date cards are visible with a ~0.25-card-width peek of the next/previous date at each edge
+- Deliberately **no** `scroll-snap-type`/`scroll-snap-align` on mobile: snap forces the first card flush against the container edge on load (nothing precedes day one to peek at), which also swallows the trailing peek's padding and roughly doubles it. Free scroll keeps the peek ratio correct at rest, both at the start and end of the list
+- The existing `IntersectionObserver`-based lazy availability fetch (`use:observe`) works unchanged inside the scrollable strip — intersection correctly accounts for clipping by scroll ancestors even with a `null` root, so off-screen dates don't fetch until scrolled into view
 
 ### Shop Settings Schema
 
@@ -584,6 +594,14 @@ All templates use dark-themed inline HTML with brand colour params. No Tailwind,
 **`send-reminders` cron:** Runs daily at 7am UTC. Queries bookings starting between 23–25hr from now. Deduplicates by checking `notification_log` for an existing `type = 'bookingReminder'` row for that booking. Respects `email_reminders` preference.
 
 **Admin booking detail:** Shows a "Notification history" panel listing all `notification_log` rows for the booking — type, channel, timestamp, status badge. Sits alongside the "Other bookings" panel on desktop; stacks on mobile.
+
+### Loyalty Points Refund Policy
+
+Bookings track redemption via `loyalty_points_redeemed` and `loyalty_points_refunded` (added in `20260520000000_booking_loyalty_redemption.sql`). Two distinct paths, both in `src/routes/(admin)/admin/bookings/[id]/+page.server.ts`:
+
+- **Cancellation → manual.** The admin booking detail page shows an amber warning banner ("This booking was cancelled after a loyalty reward was redeemed…") plus a "Refund N points to customer" button whenever `status === 'cancelled'`, `loyalty_points_redeemed > 0`, and not already refunded. The `?/refundLoyaltyPoints` action re-validates all three conditions server-side before logging the refund. Once refunded, the banner and button are replaced by a single green confirmation line. Manual because cancellation can be customer- or shop-initiated and sometimes follows a conversation about responsibility — the admin should decide.
+- **Rejection → automatic.** `setBookingStatus` (shared by accept/reject/complete/noshow) now fetches the loyalty redemption fields alongside `status`, and after a successful transition to `rejected` calls `refundLoyaltyPointsOnRejection`, which mirrors the manual refund's insert/update logic (`loyalty_points_log` entry with `reason: 'manual_adjustment'`, note `'Points refunded — booking rejected by shop'`; balance bump; `loyalty_points_refunded = true`). Wrapped in try/catch — a refund failure is logged to console but never fails the rejection response. Automatic because rejection is entirely the shop's call, made before any appointment happened — there's no ambiguity about whether a refund is owed.
+- The `on-booking-updated` edge function's `rejected` case only sends the notification email — it has no loyalty logic, so there's no double-refund risk between the edge function and the server action.
 
 ### Supabase TypeScript Join Types — Critical Pattern
 
