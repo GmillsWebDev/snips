@@ -9,7 +9,7 @@
 -- Use fixed UUIDs so the seed is idempotent (safe to re-run)
 do $$
 declare
-  v_user_id     uuid := 'bddb8719-2b9a-40f6-8a15-e792ddb51cbd';   -- ← replace this
+  v_user_id     uuid := 'YOUR_USER_ID';   -- ← replace this — see note above
   v_shop_id     uuid := 'a1000000-0000-0000-0000-000000000001';
   v_barber_id   uuid := 'a2000000-0000-0000-0000-000000000001';
   v_chair_id    uuid := 'a3000000-0000-0000-0000-000000000001';

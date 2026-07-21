@@ -6,7 +6,7 @@
 
 do $$
 declare
-  v_user_id   uuid := 'bddb8719-2b9a-40f6-8a15-e792ddb51cbd';
+  v_user_id   uuid := 'YOUR_USER_ID';   -- ← same value you used in seed.sql
   v_shop_id   uuid := 'a1000000-0000-0000-0000-000000000001';
   v_barber_id uuid := 'a2000000-0000-0000-0000-000000000001';
   v_chair_id  uuid := 'a3000000-0000-0000-0000-000000000001';
