@@ -74,7 +74,7 @@
 - [x] 8.4 Analytics dashboard — `/admin/analytics`. Range selector (7d/30d/90d/all/custom). Stat cards, bookings-over-time line chart, revenue line chart, popular services bar chart, booking breakdown ring chart, customer retention ring chart. Conditional loyalty stats. Chart.js components in `$lib/components/charts/` (LineChart, BarChart, RingChart). Nav link added.
 - [x] 8.5 Weekly calendar view — `/admin/calendar`. Week grid with prev/next navigation, bookings positioned by time (px/min scaling), colour-coded by status, configurable column count (1/3/5/7 days).
 - [x] 8.6 CSV export — GET `/admin/bookings/export`. 18 columns, London-timezone formatting, status/date range filters. Export CSV button on bookings list page.
-- [ ] 8.7 Waitlist feature end-to-end (next up)
+- [x] 8.7 Waitlist feature end-to-end. `waitlist_entries` table + `shop_preferences.waitlist_enabled`/`waitlist_mode` (fifo/broadcast). Admin settings "Waitlist" section. Customer-facing "Join waitlist" card on the booking flow when a date has zero slots (signed-in only). Customer dashboard "Waitlist" card with position/status and "Leave waitlist". `_shared/notifyWaitlist.ts` fires from `on-booking-updated` on cancellation/rejection, re-checks live availability before notifying, and sends FIFO (front of queue) or broadcast (everyone) emails with a 24hr booking window. See CLAUDE.md "Waitlist (Step 8.7)" for full details and the deployment/schema gotchas hit along the way.
 - [ ] 8.8 Mobile-optimised colour picker for branding settings
 - [ ] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel
 
