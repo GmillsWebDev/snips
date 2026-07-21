@@ -35,6 +35,37 @@
   let monthYear = $state(todayYear)
   let monthMonth = $state(todayMonthIndex)
   let selectedDate = $state<string | null>(null)
+  let isMobile = $state(false)
+  let dateCardsEl: HTMLDivElement | null = null
+  let mobileCardWidthPx = $state(0)
+  let mobilePeekPx = $state(0)
+
+  $effect(() => {
+    const mq = window.matchMedia('(max-width: 640px)')
+    isMobile = mq.matches
+    const onChange = (e: MediaQueryListEvent) => { isMobile = e.matches }
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  })
+
+  // Size cards from the container's actual pixel width so the peek at each
+  // end is a true 0.25 card-widths — percentage-based sizing can't do this
+  // cleanly because the container's own peek padding shrinks the box that
+  // percentages are resolved against.
+  $effect(() => {
+    if (!isMobile || !dateCardsEl) return
+    const el = dateCardsEl
+    function measure() {
+      const gap = parseFloat(getComputedStyle(el).columnGap) || 0
+      const c = (el.clientWidth - 4 * gap) / 4.5
+      mobileCardWidthPx = c
+      mobilePeekPx = c * 0.25
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  })
 
   // Deeply reactive — property assignments are tracked by Svelte 5
   let availability = $state<Record<string, string>>({})
@@ -51,6 +82,20 @@
     }
     return out
   })
+
+  // Mobile: one continuous swipeable strip covering the full booking window,
+  // rather than the desktop's paged 7-day-at-a-time view.
+  let allDates = $derived.by(() => {
+    const out: string[] = []
+    for (let i = 0; i <= booking_window_days; i++) {
+      const d = new Date(noon(todayStr))
+      d.setDate(d.getDate() + i)
+      out.push(toDateStr(d))
+    }
+    return out
+  })
+
+  let displayDates = $derived(isMobile ? allDates : stripDates)
 
   let canGoPrev = $derived(toDateStr(windowStart) > todayStr)
   let canGoNext = $derived.by(() => {
@@ -153,8 +198,12 @@
       </svg>
     </button>
 
-    <div class="date-cards">
-      {#each stripDates as dateStr (dateStr)}
+    <div
+      class="date-cards"
+      bind:this={dateCardsEl}
+      style={isMobile && mobileCardWidthPx ? `--mobile-card-w: ${mobileCardWidthPx}px; --mobile-peek: ${mobilePeekPx}px` : undefined}
+    >
+      {#each displayDates as dateStr (dateStr)}
         {@const oor = outOfRange(dateStr)}
         {@const status = availability[dateStr]}
         {@const unavail = oor || status === 'unavailable'}
@@ -365,6 +414,29 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--color-text-subtle);
+  }
+
+  @media (max-width: 640px) {
+    .date-strip__row > .nav-btn {
+      display: none;
+    }
+
+    .date-cards {
+      overflow-x: auto;
+      touch-action: pan-x;
+      overscroll-behavior-x: contain;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding-inline: var(--mobile-peek, 0);
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+    }
+
+    .date-card {
+      flex: 0 0 var(--mobile-card-w, calc((100% - 3 * var(--space-1)) / 4));
+    }
   }
 
   /* ── Nav buttons ────────────────────────────────────────── */
