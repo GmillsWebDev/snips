@@ -21,7 +21,6 @@
   let redeemResult = $state<{ tierName: string; newBalance: number } | null>(null)
 
   let loyaltyPointsRefunded = $state(data.loyaltyPointsRefunded ?? false)
-  let loyaltyRefundSuccess = $state(false)
 
   $effect(() => {
     notesText = data.booking.internalNotes ?? ''
@@ -349,10 +348,12 @@
 
       {#if data.loyaltyTier && data.booking.status === 'cancelled' && (data.loyaltyPointsRedeemed ?? 0) > 0}
         <div class="loyalty-refund">
-          {#if loyaltyRefundSuccess}
-            <p class="loyalty-refund__success">Points refunded successfully.</p>
-          {/if}
-          {#if !loyaltyPointsRefunded}
+          {#if loyaltyPointsRefunded}
+            <p class="loyalty-refund__done">✓ {data.loyaltyPointsRedeemed} points have been returned to the customer.</p>
+          {:else}
+            <div class="loyalty-refund__banner">
+              ⚠ This booking was cancelled after a loyalty reward was redeemed. {data.loyaltyPointsRedeemed} points were deducted from the customer's balance. Use the button below to return them if appropriate.
+            </div>
             {#if form?.refundError}
               <p class="loyalty-refund__error">{form.refundError}</p>
             {/if}
@@ -363,8 +364,6 @@
                 return async ({ result, update }) => {
                   if (result.type === 'success') {
                     loyaltyPointsRefunded = true
-                    loyaltyRefundSuccess = true
-                    setTimeout(() => { loyaltyRefundSuccess = false }, 5000)
                   }
                   await update()
                 }
@@ -1257,7 +1256,16 @@
     }
   }
 
-  .loyalty-refund__success {
+  .loyalty-refund__banner {
+    font-size: var(--font-size-sm);
+    color: #92400e;
+    background: #fef3c7;
+    border: 1px solid #d97706;
+    border-radius: var(--radius-sm);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .loyalty-refund__done {
     font-size: var(--font-size-sm);
     color: var(--color-accepted-text);
   }
