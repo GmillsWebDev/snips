@@ -1,6 +1,6 @@
-import { redirect } from '@sveltejs/kit'
+import { fail, redirect } from '@sveltejs/kit'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
-import type { PageServerLoad } from './$types'
+import type { PageServerLoad, Actions } from './$types'
 
 export type BookingStatus = 'pending' | 'accepted' | 'completed' | 'cancelled' | 'no_show' | 'rejected'
 
@@ -41,7 +41,21 @@ export type LoyaltyLogEntry = {
   serviceName: string | null
 }
 
+export type WaitlistEntry = {
+  id: string
+  requestedDate: string
+  status: 'waiting' | 'notified'
+  position: number
+  expiresAt: string | null
+  serviceName: string
+  shopName: string
+}
+
 const TIMEZONE = 'Europe/London'
+
+function todayInLondon(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TIMEZONE }).format(new Date())
+}
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-GB', {
@@ -69,12 +83,39 @@ function formatShortDate(iso: string): string {
   })
 }
 
+// e.g. "Mon 26 May 2026" — no comma, unlike the default en-GB weekday format
+function formatWaitlistDate(dateStr: string): string {
+  const d = new Date(`${dateStr}T12:00:00Z`)
+  const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: TIMEZONE }).format(d)
+  const rest = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: TIMEZONE }).format(d)
+  return `${weekday} ${rest}`
+}
+
+// e.g. "14:30 26 May"
+function formatExpiresAt(iso: string): string {
+  const d = new Date(iso)
+  const time = d.toLocaleTimeString('en-GB', { timeZone: TIMEZONE, hour: '2-digit', minute: '2-digit' })
+  const date = d.toLocaleDateString('en-GB', { timeZone: TIMEZONE, day: '2-digit', month: 'short' })
+  return `${time} ${date}`
+}
+
 type RawLoyaltyLogRow = {
   id: string
   change: number
   reason: string
   created_at: string
   bookings: { services: { name: string } | null } | null
+}
+
+type RawWaitlistRow = {
+  id: string
+  requested_date: string
+  status: string
+  notified_at: string | null
+  expires_at: string | null
+  position: number
+  services: { name: string } | null
+  shops: { name: string } | null
 }
 
 export const load: PageServerLoad = async ({ locals, parent }) => {
@@ -122,13 +163,14 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
       loyaltyEnabled: false,
       loyaltyPoints: 0,
       loyaltyLog: [] as LoyaltyLogEntry[],
+      waitlistEntries: [] as WaitlistEntry[],
     }
   }
 
   const now = new Date().toISOString()
   const custShopId = shopId ?? ''
 
-  const [upcomingResult, pastResult, loyaltyPrefsResult, loyaltyLogResult] = await Promise.all([
+  const [upcomingResult, pastResult, loyaltyPrefsResult, loyaltyLogResult, waitlistResult] = await Promise.all([
     locals.supabase
       .from('bookings')
       .select(`
@@ -175,10 +217,19 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
       .eq('customer_id', customerId)
       .order('created_at', { ascending: false })
       .limit(5),
+
+    admin
+      .from('waitlist_entries')
+      .select('id, requested_date, status, notified_at, expires_at, position, services ( name ), shops ( name )')
+      .eq('customer_id', customerId)
+      .in('status', ['waiting', 'notified'])
+      .gte('requested_date', todayInLondon())
+      .order('requested_date', { ascending: true }),
   ])
 
   if (upcomingResult.error) throw upcomingResult.error
   if (pastResult.error) throw pastResult.error
+  if (waitlistResult.error) throw waitlistResult.error
 
   type RawUpcoming = {
     id: string; start_at: string; status: string; notes: string | null
@@ -237,11 +288,61 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
     serviceName: row.bookings?.services?.name ?? null,
   }))
 
+  const waitlistEntries: WaitlistEntry[] = ((waitlistResult.data ?? []) as unknown as RawWaitlistRow[]).map(row => ({
+    id: row.id,
+    requestedDate: formatWaitlistDate(row.requested_date),
+    status: row.status as 'waiting' | 'notified',
+    position: row.position,
+    expiresAt: row.expires_at ? formatExpiresAt(row.expires_at) : null,
+    serviceName: row.services?.name ?? '',
+    shopName: row.shops?.name ?? '',
+  }))
+
   return {
     upcomingBookings,
     pastBookings,
     loyaltyEnabled: loyaltyPrefsResult.data?.loyalty_enabled ?? false,
     loyaltyPoints,
     loyaltyLog,
+    waitlistEntries,
   }
+}
+
+export const actions: Actions = {
+  leaveWaitlist: async ({ request, locals }) => {
+    const { user } = await locals.safeGetSession()
+    if (!user) return fail(401, { error: 'Not authenticated' })
+
+    const admin = createSupabaseAdminClient()
+
+    const { data: customer } = await admin
+      .from('customers')
+      .select('id')
+      .eq('user_id', user.id)
+      .maybeSingle()
+
+    if (!customer) return fail(403, { error: 'Forbidden' })
+
+    const formData = await request.formData()
+    const entryId = String(formData.get('entryId') ?? '')
+    if (!entryId) return fail(400, { error: 'Missing entry ID' })
+
+    const { data: entry, error: fetchErr } = await admin
+      .from('waitlist_entries')
+      .select('id, customer_id')
+      .eq('id', entryId)
+      .single()
+
+    if (fetchErr || !entry) return fail(404, { error: 'Waitlist entry not found' })
+    if (entry.customer_id !== customer.id) return fail(403, { error: 'Forbidden' })
+
+    const { error: updateErr } = await admin
+      .from('waitlist_entries')
+      .update({ status: 'closed', expires_at: new Date().toISOString() })
+      .eq('id', entryId)
+
+    if (updateErr) return fail(500, { error: 'Could not leave the waitlist. Please try again.' })
+
+    return redirect(303, '/dashboard')
+  },
 }

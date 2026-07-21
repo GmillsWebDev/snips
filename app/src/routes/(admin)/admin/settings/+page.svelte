@@ -36,6 +36,10 @@
   let addTierSubmitting = $state(false)
   let tierSubmitting = $state<Record<string, boolean>>({})
 
+  let waitlistEnabled = $state(data.preferences.waitlist_enabled)
+  let waitlistMode = $state(data.preferences.waitlist_mode)
+  let waitlistSubmitting = $state(false)
+
   let ratioPrimary   = $derived(getContrastRatio(pickerPrimary, pickerOnPrimary))
   let ratioSecondary = $derived(getContrastRatio(pickerSecondary, pickerOnSecondary))
   let contrastPrimary   = $derived(getContrastRating(ratioPrimary))
@@ -68,6 +72,11 @@
     loyaltyEnabled = data.preferences.loyalty_enabled
     perBookingValue = data.preferences.loyalty_points_per_booking ?? 0
     perPenceValue = data.preferences.loyalty_points_per_pence ?? 0
+  })
+
+  $effect(() => {
+    waitlistEnabled = data.preferences.waitlist_enabled
+    waitlistMode = data.preferences.waitlist_mode
   })
 </script>
 
@@ -465,6 +474,102 @@
     {/if}
   </section>
 
+  <!-- ── Waitlist ─────────────────────────────────────── -->
+  <section class="settings-section">
+    <h2 class="settings-section__title">Waitlist</h2>
+    <p class="settings-section__subdesc">Allow customers to join a waitlist when their preferred date is fully booked.</p>
+
+    <form
+      method="POST"
+      action="?/updateWaitlist"
+      use:enhance={() => {
+        waitlistSubmitting = true
+        return async ({ update }) => {
+          waitlistSubmitting = false
+          await update()
+        }
+      }}
+    >
+      {#if waitlistEnabled}
+        <input type="hidden" name="waitlistEnabled" value="on" />
+      {/if}
+
+      <div class="setting-row">
+        <div class="setting-row__info">
+          <span class="setting-row__label">Enable waitlist</span>
+          {#if !waitlistEnabled}
+            <span class="setting-row__desc">
+              The waitlist is currently disabled. Enable it to let customers join a queue for fully booked dates.
+            </span>
+          {/if}
+        </div>
+        <button
+          type="button"
+          class="toggle"
+          class:toggle--on={waitlistEnabled}
+          onclick={() => { waitlistEnabled = !waitlistEnabled }}
+          aria-pressed={waitlistEnabled}
+          aria-label="Enable waitlist"
+        >
+          <span class="toggle__thumb"></span>
+        </button>
+      </div>
+
+      <hr class="divider" />
+
+      <div class="setting-row setting-row--stacked" class:setting-row--muted={!waitlistEnabled}>
+        <span class="setting-row__label">Notification mode</span>
+
+        <div class="segmented" role="radiogroup" aria-label="Notification mode">
+          <label class="segmented__option" class:segmented__option--active={waitlistMode === 'fifo'}>
+            <input
+              type="radio"
+              name="waitlistMode"
+              value="fifo"
+              checked={waitlistMode === 'fifo'}
+              onchange={() => { waitlistMode = 'fifo' }}
+              disabled={!waitlistEnabled}
+            />
+            First in, first out (FIFO)
+          </label>
+          <label class="segmented__option" class:segmented__option--active={waitlistMode === 'broadcast'}>
+            <input
+              type="radio"
+              name="waitlistMode"
+              value="broadcast"
+              checked={waitlistMode === 'broadcast'}
+              onchange={() => { waitlistMode = 'broadcast' }}
+              disabled={!waitlistEnabled}
+            />
+            Broadcast
+          </label>
+        </div>
+
+        <p class="segmented__helper">
+          {#if waitlistMode === 'fifo'}
+            Notify the next customer in the queue when a slot opens. They have 24 hours to book before the next person is notified.
+          {:else}
+            Notify all waitlisted customers simultaneously when a slot opens.
+          {/if}
+        </p>
+
+        {#if form?.waitlistErrors?.waitlistMode}
+          <p class="field-error">{form.waitlistErrors.waitlistMode}</p>
+        {/if}
+      </div>
+
+      {#if form?.waitlistErrors?.form}
+        <p class="form-error">{form.waitlistErrors.form}</p>
+      {/if}
+
+      <div class="settings-section__footer">
+        <Button type="submit" edges="soft" disabled={waitlistSubmitting} loading={waitlistSubmitting}>
+          {waitlistSubmitting ? 'Saving…' : 'Save waitlist settings'}
+        </Button>
+      </div>
+    </form>
+  </section>
+
   <!-- ── Section B: Display Settings ─────────────────── -->
   <section class="settings-section">
     <h2 class="settings-section__title">Display Settings</h2>
@@ -855,6 +960,46 @@
     background: var(--color-bg);
     opacity: 0.6;
     cursor: not-allowed;
+  }
+
+  /* ── Segmented control (waitlist notification mode) ── */
+
+  .segmented {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .segmented__option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    background: var(--color-bg);
+    cursor: pointer;
+    transition: var(--transition);
+
+    &:has(input:disabled) {
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+  }
+
+  .segmented__option--active {
+    border-color: var(--color-primary);
+    color: var(--color-text);
+    background: var(--color-surface-hover);
+  }
+
+  .segmented__helper {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    line-height: 1.4;
+    margin: 0;
   }
 
   /* ── Loyalty stack warning ─────────────────────── */

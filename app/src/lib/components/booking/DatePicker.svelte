@@ -1,17 +1,29 @@
 <script lang="ts">
   import { createSupabaseBrowserClient } from '$lib/supabase'
 
+  type CustomerWaitlistEntry = { service_id: string; requested_date: string }
+
   let {
     barber_id,
     service_id,
     booking_window_days,
     timezone,
+    shopId,
+    waitlistEnabled = false,
+    isLoggedIn = false,
+    customerWaitlistEntries = [],
+    onloginredirect,
     selected_start_at = $bindable(null),
   }: {
     barber_id: string
     service_id: string
     booking_window_days: number
     timezone: string
+    shopId: string
+    waitlistEnabled?: boolean
+    isLoggedIn?: boolean
+    customerWaitlistEntries?: CustomerWaitlistEntry[]
+    onloginredirect?: () => void
     selected_start_at?: string | null
   } = $props()
 
@@ -160,7 +172,55 @@
     if (outOfRange(dateStr) || availability[dateStr] === 'unavailable') return
     selectedDate = dateStr
     selected_start_at = null
+    waitlistError = null
     if (!slotCache[dateStr]) await fetchAvailability(dateStr)
+  }
+
+  // Dates already on the waitlist (for this service) before this component
+  // mounted, vs. ones joined during this session — kept separate so the
+  // "already on the waitlist" and "you just joined" messages read correctly.
+  const priorWaitlistDates = new Set(
+    customerWaitlistEntries.filter(e => e.service_id === service_id).map(e => e.requested_date)
+  )
+  let justJoinedDates = $state<Set<string>>(new Set())
+  let waitlistJoining = $state(false)
+  let waitlistError = $state<string | null>(null)
+
+  let onWaitlistPriorly = $derived(selectedDate !== null && priorWaitlistDates.has(selectedDate))
+  let onWaitlistJustNow = $derived(selectedDate !== null && justJoinedDates.has(selectedDate))
+
+  async function joinWaitlist() {
+    if (!selectedDate) return
+    waitlistJoining = true
+    waitlistError = null
+
+    const fd = new FormData()
+    fd.set('shopId', shopId)
+    fd.set('serviceId', service_id)
+    fd.set('requestedDate', selectedDate)
+
+    try {
+      const response = await fetch('?/joinWaitlist', {
+        method: 'POST',
+        body: fd,
+        headers: { 'x-sveltekit-action': 'true' },
+      })
+      const result = (await response.json()) as { type: string; data?: { message?: string } }
+
+      if (result.type === 'success') {
+        justJoinedDates.add(selectedDate)
+      } else {
+        waitlistError = result.data?.message ?? 'Could not join the waitlist. Please try again.'
+      }
+    } catch {
+      waitlistError = 'Could not join the waitlist. Please try again.'
+    } finally {
+      waitlistJoining = false
+    }
+  }
+
+  function fmtWaitlistDate(s: string): string {
+    return noon(s).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
   }
 
   function prevWeek() {
@@ -309,6 +369,38 @@
       </p>
     {:else if slots.length === 0}
       <p class="slots-msg">No availability on this date — please try another day.</p>
+
+      {#if waitlistEnabled}
+        <div class="waitlist-card">
+          <p class="waitlist-card__text">No slots available on {fmtWaitlistDate(selectedDate)}.</p>
+
+          {#if onWaitlistJustNow}
+            <p class="waitlist-card__hint waitlist-card__hint--success">
+              You're on the waitlist! We'll email you if a slot opens up.
+            </p>
+          {:else if onWaitlistPriorly}
+            <p class="waitlist-card__hint">
+              You're already on the waitlist for this date. We'll email you if a slot opens up.
+            </p>
+          {:else if !isLoggedIn}
+            <p class="waitlist-card__hint">
+              <button type="button" class="waitlist-card__link" onclick={onloginredirect}>Sign in</button>
+              to join the waitlist.
+            </p>
+          {:else}
+            <p class="waitlist-card__text">Want to be notified if a slot opens up?</p>
+            <button
+              type="button"
+              class="waitlist-card__btn"
+              disabled={waitlistJoining}
+              onclick={joinWaitlist}
+            >{waitlistJoining ? 'Joining…' : 'Join waitlist'}</button>
+            {#if waitlistError}
+              <p class="waitlist-card__error">{waitlistError}</p>
+            {/if}
+          {/if}
+        </div>
+      {/if}
     {:else}
       <p class="slots__label">Available times</p>
       <ul class="slots__grid">
@@ -644,6 +736,65 @@
   }
 
   .slots-msg--error { color: var(--color-error); }
+
+  /* ── Waitlist card ──────────────────────────────────────── */
+  .waitlist-card {
+    margin-top: var(--space-2);
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .waitlist-card__text {
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+  }
+
+  .waitlist-card__hint {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+
+  .waitlist-card__hint--success {
+    color: var(--color-accepted-text);
+    font-weight: 600;
+  }
+
+  .waitlist-card__link {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: var(--color-primary);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .waitlist-card__btn {
+    align-self: flex-start;
+    padding: var(--space-2) var(--space-4);
+    background: var(--color-primary);
+    color: var(--color-on-primary, #fff);
+    border: none;
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition);
+
+    &:hover:not(:disabled) { background: var(--color-primary-hover); }
+    &:disabled { opacity: 0.6; cursor: default; }
+  }
+
+  .waitlist-card__error {
+    font-size: var(--font-size-xs);
+    color: var(--color-error);
+  }
 
   .slots__label {
     font-size: var(--font-size-sm);
