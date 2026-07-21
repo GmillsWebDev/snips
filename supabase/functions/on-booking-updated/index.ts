@@ -1,9 +1,25 @@
 import { createAdminClient } from "../_shared/supabase.ts";
 import { sendEmail } from "../_shared/sendEmail.ts";
+import { notifyWaitlist } from "../_shared/notifyWaitlist.ts";
 import { bookingAccepted, getSubject as getAcceptedSubject } from "../_templates/bookingAccepted.ts";
 import { bookingRejected, getSubject as getRejectedSubject } from "../_templates/bookingRejected.ts";
 import { bookingCancelled, getSubject as getCancelledSubject } from "../_templates/bookingCancelled.ts";
 import { reviewInvite, getSubject as getReviewSubject } from "../_templates/reviewInvite.ts";
+
+// Format a booking's start_at as a YYYY-MM-DD Europe/London calendar date —
+// used to look up waitlist entries for the day the freed-up slot falls on.
+function londonDateOf(startAt: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
+    .format(new Date(startAt))
+    .split("/")
+    .reverse()
+    .join("-");
+}
 
 Deno.serve(async (req) => {
   try {
@@ -105,6 +121,18 @@ Deno.serve(async (req) => {
             status: "sent",
           });
         }
+
+        try {
+          await notifyWaitlist({
+            supabaseAdmin: supabase,
+            shopId: booking.shop_id,
+            serviceId: booking.service_id,
+            cancelledDate: londonDateOf(booking.start_at),
+          });
+        } catch (waitlistErr) {
+          console.error("Waitlist notification error:", waitlistErr);
+        }
+
         break;
       }
 
@@ -138,6 +166,18 @@ Deno.serve(async (req) => {
             });
           }
         }
+
+        try {
+          await notifyWaitlist({
+            supabaseAdmin: supabase,
+            shopId: booking.shop_id,
+            serviceId: booking.service_id,
+            cancelledDate: londonDateOf(booking.start_at),
+          });
+        } catch (waitlistErr) {
+          console.error("Waitlist notification error:", waitlistErr);
+        }
+
         break;
       }
 

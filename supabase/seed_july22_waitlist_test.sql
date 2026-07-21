@@ -13,8 +13,8 @@
 do $$
 declare
   v_shop_id   uuid := 'a1000000-0000-0000-0000-000000000001';
-  v_barber_id uuid := 'a2000000-0000-0000-0000-000000000001';
-  v_chair_id  uuid := 'a3000000-0000-0000-0000-000000000001';
+  v_barber_id uuid := '1d2ff0e5-b5dc-4cff-8f91-ce7cd86eb4d8';
+  v_chair_id  uuid := '1ffc2e38-c504-4804-97ec-c0f464e767b5';
 
   -- Service IDs (looked up by name — not fixed UUIDs in base seed)
   v_svc_fade     uuid;
@@ -70,28 +70,28 @@ begin
   values
 
   -- ── Block 1: 09:00–11:00 ────────────────────────────────────
-  ('f2000000-0000-0000-0000-000000000001', v_shop_id, v_c1, v_barber_id, v_chair_id, v_svc_cutbeard, '2026-07-22 09:00:00+01', '2026-07-22 09:45:00+01', 'accepted'),
-  ('f2000000-0000-0000-0000-000000000002', v_shop_id, v_c2, v_barber_id, v_chair_id, v_svc_beard,    '2026-07-22 09:45:00+01', '2026-07-22 10:00:00+01', 'accepted'),
-  ('f2000000-0000-0000-0000-000000000003', v_shop_id, v_c3, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-22 10:00:00+01', '2026-07-22 10:30:00+01', 'accepted'),
-  ('f2000000-0000-0000-0000-000000000004', v_shop_id, v_c4, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-22 10:30:00+01', '2026-07-22 11:00:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000001', v_shop_id, v_c1, v_barber_id, v_chair_id, v_svc_cutbeard, '2026-07-29 09:00:00+01', '2026-07-29 09:45:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000002', v_shop_id, v_c2, v_barber_id, v_chair_id, v_svc_beard,    '2026-07-29 09:45:00+01', '2026-07-29 10:00:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000003', v_shop_id, v_c3, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-29 10:00:00+01', '2026-07-29 10:30:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000004', v_shop_id, v_c4, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-29 10:30:00+01', '2026-07-29 11:00:00+01', 'accepted'),
 
   -- ── Block 2: 11:00–13:00 ────────────────────────────────────
-  ('f2000000-0000-0000-0000-000000000005', v_shop_id, v_c5, v_barber_id, v_chair_id, v_svc_cutbeard, '2026-07-22 11:00:00+01', '2026-07-22 11:45:00+01', 'accepted'),
-  ('f2000000-0000-0000-0000-000000000006', v_shop_id, v_c6, v_barber_id, v_chair_id, v_svc_beard,    '2026-07-22 11:45:00+01', '2026-07-22 12:00:00+01', 'accepted'),
-  ('f2000000-0000-0000-0000-000000000007', v_shop_id, v_c7, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-22 12:00:00+01', '2026-07-22 12:30:00+01', 'accepted'),
-  ('f2000000-0000-0000-0000-000000000008', v_shop_id, v_c8, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-22 12:30:00+01', '2026-07-22 13:00:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000005', v_shop_id, v_c5, v_barber_id, v_chair_id, v_svc_cutbeard, '2026-07-29 11:00:00+01', '2026-07-29 11:45:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000006', v_shop_id, v_c6, v_barber_id, v_chair_id, v_svc_beard,    '2026-07-29 11:45:00+01', '2026-07-29 12:00:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000007', v_shop_id, v_c7, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-29 12:00:00+01', '2026-07-29 12:30:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000008', v_shop_id, v_c8, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-29 12:30:00+01', '2026-07-29 13:00:00+01', 'accepted'),
 
   -- ── Block 3: 13:00–15:00 ────────────────────────────────────
-  ('f2000000-0000-0000-0000-000000000009', v_shop_id, v_c1, v_barber_id, v_chair_id, v_svc_cutbeard, '2026-07-22 13:00:00+01', '2026-07-22 13:45:00+01', 'accepted'),
-  ('f2000000-0000-0000-0000-000000000010', v_shop_id, v_c2, v_barber_id, v_chair_id, v_svc_beard,    '2026-07-22 13:45:00+01', '2026-07-22 14:00:00+01', 'accepted'),
-  ('f2000000-0000-0000-0000-000000000011', v_shop_id, v_c3, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-22 14:00:00+01', '2026-07-22 14:30:00+01', 'accepted'),
-  ('f2000000-0000-0000-0000-000000000012', v_shop_id, v_c4, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-22 14:30:00+01', '2026-07-22 15:00:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000009', v_shop_id, v_c1, v_barber_id, v_chair_id, v_svc_cutbeard, '2026-07-29 13:00:00+01', '2026-07-29 13:45:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000010', v_shop_id, v_c2, v_barber_id, v_chair_id, v_svc_beard,    '2026-07-29 13:45:00+01', '2026-07-29 14:00:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000011', v_shop_id, v_c3, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-29 14:00:00+01', '2026-07-29 14:30:00+01', 'accepted'),
+  ('f2000000-0000-0000-0000-000000000012', v_shop_id, v_c4, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-29 14:30:00+01', '2026-07-29 15:00:00+01', 'accepted'),
 
   -- ── Block 4: 15:00–17:00 — still pending, tests that "pending" also blocks slots
-  ('f2000000-0000-0000-0000-000000000013', v_shop_id, v_c5, v_barber_id, v_chair_id, v_svc_cutbeard, '2026-07-22 15:00:00+01', '2026-07-22 15:45:00+01', 'pending'),
-  ('f2000000-0000-0000-0000-000000000014', v_shop_id, v_c6, v_barber_id, v_chair_id, v_svc_beard,    '2026-07-22 15:45:00+01', '2026-07-22 16:00:00+01', 'pending'),
-  ('f2000000-0000-0000-0000-000000000015', v_shop_id, v_c7, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-22 16:00:00+01', '2026-07-22 16:30:00+01', 'pending'),
-  ('f2000000-0000-0000-0000-000000000016', v_shop_id, v_c8, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-22 16:30:00+01', '2026-07-22 17:00:00+01', 'pending')
+  ('f2000000-0000-0000-0000-000000000013', v_shop_id, v_c5, v_barber_id, v_chair_id, v_svc_cutbeard, '2026-07-29 15:00:00+01', '2026-07-29 15:45:00+01', 'pending'),
+  ('f2000000-0000-0000-0000-000000000014', v_shop_id, v_c6, v_barber_id, v_chair_id, v_svc_beard,    '2026-07-29 15:45:00+01', '2026-07-29 16:00:00+01', 'pending'),
+  ('f2000000-0000-0000-0000-000000000015', v_shop_id, v_c7, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-29 16:00:00+01', '2026-07-29 16:30:00+01', 'pending'),
+  ('f2000000-0000-0000-0000-000000000016', v_shop_id, v_c8, v_barber_id, v_chair_id, v_svc_fade,     '2026-07-29 16:30:00+01', '2026-07-29 17:00:00+01', 'pending')
 
   on conflict (id) do nothing;
 

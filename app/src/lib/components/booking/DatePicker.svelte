@@ -169,7 +169,10 @@
   }
 
   async function selectDate(dateStr: string) {
-    if (outOfRange(dateStr) || availability[dateStr] === 'unavailable') return
+    // A date with zero slots must still be selectable — that's what surfaces
+    // the "no availability" message and the waitlist card. Only genuinely
+    // out-of-range dates (past, or beyond the booking window) are blocked.
+    if (outOfRange(dateStr)) return
     selectedDate = dateStr
     selected_start_at = null
     waitlistError = null
@@ -188,6 +191,12 @@
 
   let onWaitlistPriorly = $derived(selectedDate !== null && priorWaitlistDates.has(selectedDate))
   let onWaitlistJustNow = $derived(selectedDate !== null && justJoinedDates.has(selectedDate))
+
+  $effect(() => {
+    if (selectedDate && slots.length === 0 && availability[selectedDate] === 'unavailable') {
+      console.log('[DatePicker] no slots for', selectedDate, { waitlistEnabled, isLoggedIn, onWaitlistPriorly })
+    }
+  })
 
   async function joinWaitlist() {
     if (!selectedDate) return
@@ -235,7 +244,7 @@
   function openMonth() { monthYear = windowStart.getFullYear(); monthMonth = windowStart.getMonth(); showMonth = true }
 
   function pickFromMonth(dateStr: string) {
-    if (!dateStr || outOfRange(dateStr) || availability[dateStr] === 'unavailable') return
+    if (!dateStr || outOfRange(dateStr)) return
     showMonth = false
     windowStart = noon(dateStr)
     selectDate(dateStr)
@@ -273,7 +282,7 @@
           class:date-card--selected={selectedDate === dateStr}
           class:date-card--unavailable={unavail}
           class:date-card--loading={isLoading}
-          disabled={unavail || isLoading}
+          disabled={oor || isLoading}
           onclick={() => selectDate(dateStr)}
           use:observe={dateStr}
           aria-pressed={selectedDate === dateStr}
@@ -337,7 +346,7 @@
               class:month-cell--disabled={unavail}
               class:month-cell--today={cell === todayStr}
               class:month-cell--loading={status === 'loading'}
-              disabled={unavail}
+              disabled={oor}
               onclick={() => pickFromMonth(cell)}
               use:observe={cell}
               aria-label="{noon(cell).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}"
@@ -479,6 +488,9 @@
 
   .date-card--unavailable {
     opacity: 0.45;
+  }
+
+  .date-card:disabled {
     cursor: not-allowed;
   }
 
@@ -679,6 +691,9 @@
 
   .month-cell--disabled {
     opacity: 0.3;
+  }
+
+  .month-cell:disabled {
     cursor: not-allowed;
   }
 
