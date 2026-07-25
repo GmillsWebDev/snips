@@ -91,35 +91,45 @@ Deno.serve(async (req) => {
 
     switch (booking.status) {
       case "accepted": {
-        if (emailEnabled) {
-          await sendEmail({
-            to: fullBooking.customer.email,
-            subject: getAcceptedSubject({ shopName }),
-            html: bookingAccepted(baseParams),
-          });
-          await supabase.from("notification_log").insert({
-            booking_id: booking.id,
-            type: "accepted",
-            channel: "email",
-            status: "sent",
-          });
+        // Isolated so a failed send (bad address, provider rejection) can never 500 the whole webhook
+        try {
+          if (emailEnabled) {
+            await sendEmail({
+              to: fullBooking.customer.email,
+              subject: getAcceptedSubject({ shopName }),
+              html: bookingAccepted(baseParams),
+            });
+            await supabase.from("notification_log").insert({
+              booking_id: booking.id,
+              type: "accepted",
+              channel: "email",
+              status: "sent",
+            });
+          }
+        } catch (emailErr) {
+          console.error("Booking accepted email error:", emailErr);
         }
         break;
       }
 
       case "rejected": {
-        if (emailEnabled) {
-          await sendEmail({
-            to: fullBooking.customer.email,
-            subject: getRejectedSubject({ shopName }),
-            html: bookingRejected(baseParams),
-          });
-          await supabase.from("notification_log").insert({
-            booking_id: booking.id,
-            type: "rejected",
-            channel: "email",
-            status: "sent",
-          });
+        // Isolated so a failed send (bad address, provider rejection) never blocks notifyWaitlist below
+        try {
+          if (emailEnabled) {
+            await sendEmail({
+              to: fullBooking.customer.email,
+              subject: getRejectedSubject({ shopName }),
+              html: bookingRejected(baseParams),
+            });
+            await supabase.from("notification_log").insert({
+              booking_id: booking.id,
+              type: "rejected",
+              channel: "email",
+              status: "sent",
+            });
+          }
+        } catch (emailErr) {
+          console.error("Booking rejected email error:", emailErr);
         }
 
         try {
@@ -139,30 +149,39 @@ Deno.serve(async (req) => {
         const cancelledBy: "customer" | "shop" =
           booking.cancelled_by_role === "customer" ? "customer" : "shop";
 
-        if (emailEnabled) {
-          await sendEmail({
-            to: fullBooking.customer.email,
-            subject: getCancelledSubject({ shopName }),
-            html: bookingCancelled({ ...baseParams, cancelledBy }),
-          });
-          await supabase.from("notification_log").insert({
-            booking_id: booking.id,
-            type: "cancelled",
-            channel: "email",
-            status: "sent",
-          });
+        // Isolated so a failed send never blocks the owner alert or notifyWaitlist below
+        try {
+          if (emailEnabled) {
+            await sendEmail({
+              to: fullBooking.customer.email,
+              subject: getCancelledSubject({ shopName }),
+              html: bookingCancelled({ ...baseParams, cancelledBy }),
+            });
+            await supabase.from("notification_log").insert({
+              booking_id: booking.id,
+              type: "cancelled",
+              channel: "email",
+              status: "sent",
+            });
+          }
+        } catch (emailErr) {
+          console.error("Booking cancelled email error:", emailErr);
         }
 
         if (cancelledBy === "customer") {
-          const { data: ownerUser } = await supabase.auth.admin.getUserById(
-            fullBooking.shop.owner_id
-          );
-          if (ownerUser?.user?.email) {
-            await sendEmail({
-              to: ownerUser.user.email,
-              subject: `Booking cancelled by customer — ${shopName}`,
-              html: `<p><strong>${customerName}</strong> cancelled their ${serviceName} on ${appointmentDate}.</p>`,
-            });
+          try {
+            const { data: ownerUser } = await supabase.auth.admin.getUserById(
+              fullBooking.shop.owner_id
+            );
+            if (ownerUser?.user?.email) {
+              await sendEmail({
+                to: ownerUser.user.email,
+                subject: `Booking cancelled by customer — ${shopName}`,
+                html: `<p><strong>${customerName}</strong> cancelled their ${serviceName} on ${appointmentDate}.</p>`,
+              });
+            }
+          } catch (ownerAlertErr) {
+            console.error("Owner cancellation alert error:", ownerAlertErr);
           }
         }
 
@@ -181,18 +200,23 @@ Deno.serve(async (req) => {
 
       case "completed": {
         const reviewUrl = `${Deno.env.get("PUBLIC_APP_URL")}/review/${booking.id}`;
-        if (emailEnabled) {
-          await sendEmail({
-            to: fullBooking.customer.email,
-            subject: getReviewSubject({ shopName }),
-            html: reviewInvite({ ...baseParams, reviewUrl }),
-          });
-          await supabase.from("notification_log").insert({
-            booking_id: booking.id,
-            type: "review_invite",
-            channel: "email",
-            status: "sent",
-          });
+        // Isolated so a failed send never blocks the loyalty points award below
+        try {
+          if (emailEnabled) {
+            await sendEmail({
+              to: fullBooking.customer.email,
+              subject: getReviewSubject({ shopName }),
+              html: reviewInvite({ ...baseParams, reviewUrl }),
+            });
+            await supabase.from("notification_log").insert({
+              booking_id: booking.id,
+              type: "review_invite",
+              channel: "email",
+              status: "sent",
+            });
+          }
+        } catch (emailErr) {
+          console.error("Review invite email error:", emailErr);
         }
 
         // Award loyalty points — isolated so a failure here never affects the response
