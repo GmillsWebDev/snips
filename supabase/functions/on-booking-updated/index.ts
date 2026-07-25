@@ -126,7 +126,6 @@ Deno.serve(async (req) => {
           await notifyWaitlist({
             supabaseAdmin: supabase,
             shopId: booking.shop_id,
-            serviceId: booking.service_id,
             cancelledDate: londonDateOf(booking.start_at),
           });
         } catch (waitlistErr) {
@@ -171,7 +170,6 @@ Deno.serve(async (req) => {
           await notifyWaitlist({
             supabaseAdmin: supabase,
             shopId: booking.shop_id,
-            serviceId: booking.service_id,
             cancelledDate: londonDateOf(booking.start_at),
           });
         } catch (waitlistErr) {

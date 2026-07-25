@@ -8,9 +8,12 @@ type WaitlistEntryRow = {
   id: string;
   position: number;
   customer_id: string;
+  service_id: string;
   customers: { email: string; first_name: string; last_name: string } | null;
   services: { name: string } | null;
 };
+
+type SlotsResponse = { slots?: unknown[] };
 
 // "Wednesday 22 July 2026" — Intl's en-GB weekday+date format inserts a
 // comma after the weekday, so the two parts are built and joined separately.
@@ -71,12 +74,10 @@ async function notifyEntry(
 export async function notifyWaitlist({
   supabaseAdmin,
   shopId,
-  serviceId,
   cancelledDate,
 }: {
   supabaseAdmin: SupabaseClient;
   shopId: string;
-  serviceId: string;
   cancelledDate: string;
 }): Promise<void> {
   try {
@@ -101,18 +102,19 @@ export async function notifyWaitlist({
     const colorPrimary = branding?.color_primary ?? "#000000";
     const colorOnPrimary = branding?.color_on_primary ?? "#ffffff";
 
-    // 2. Waiting entries for this shop + service + date
+    // 2. Every waiting entry for this shop + date, any service, in queue order —
+    // a freed slot's duration may suit a shorter service than the one that just cancelled.
     const { data: entriesRaw, error: entriesErr } = await supabaseAdmin
       .from("waitlist_entries")
       .select(`
         id,
         position,
         customer_id,
+        service_id,
         customers ( email, first_name, last_name ),
         services ( name )
       `)
       .eq("shop_id", shopId)
-      .eq("service_id", serviceId)
       .eq("requested_date", cancelledDate)
       .eq("status", "waiting")
       .order("position", { ascending: true });
@@ -121,7 +123,6 @@ export async function notifyWaitlist({
 
     const entries = entriesRaw as unknown as WaitlistEntryRow[];
 
-    // 3. Confirm a slot is actually available before notifying anyone
     const { data: barber } = await supabaseAdmin
       .from("barbers")
       .select("id")
@@ -136,45 +137,64 @@ export async function notifyWaitlist({
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!supabaseUrl || !serviceRoleKey) return;
 
-    const slotsResponse = await fetch(`${supabaseUrl}/functions/v1/get-available-slots`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${serviceRoleKey}`,
-        "apikey": serviceRoleKey,
-      },
-      body: JSON.stringify({ barber_id: barber.id, service_id: serviceId, date: cancelledDate }),
-    });
+    // 3. Per-service availability check, cached — several waiting entries can share
+    // a service_id, so this avoids repeat calls to get-available-slots for the same one.
+    const availabilityCache = new Map<string, boolean>();
 
-    if (!slotsResponse.ok) return;
+    async function hasAvailableSlot(serviceId: string): Promise<boolean> {
+      const cached = availabilityCache.get(serviceId);
+      if (cached !== undefined) return cached;
 
-    const slotsData = await slotsResponse.json();
-    if (!slotsData?.slots || slotsData.slots.length === 0) return;
+      const response = await fetch(`${supabaseUrl}/functions/v1/get-available-slots`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${serviceRoleKey}`,
+          "apikey": serviceRoleKey,
+        },
+        body: JSON.stringify({ barber_id: barber.id, service_id: serviceId, date: cancelledDate }),
+      });
 
-    // 4-5. Booking URL + formatted date
+      let available = false;
+      if (response.ok) {
+        const slotsData = await response.json() as SlotsResponse;
+        available = Array.isArray(slotsData.slots) && slotsData.slots.length > 0;
+      }
+
+      availabilityCache.set(serviceId, available);
+      return available;
+    }
+
     const siteUrl = Deno.env.get("SITE_URL") ?? "https://snips.netlify.app";
-    const bookingUrl = `${siteUrl}/book/${shop.slug}?date=${cancelledDate}&service=${serviceId}`;
     const appointmentDate = formatAppointmentDate(cancelledDate);
-
-    const emailParams = {
+    const emailParamsFor = (serviceId: string) => ({
       shopName: shop.name,
       appointmentDate,
       colorPrimary,
       colorOnPrimary,
-      bookingUrl,
-    };
+      bookingUrl: `${siteUrl}/book/${shop.slug}?date=${cancelledDate}&service=${serviceId}`,
+    });
 
-    // 6. Notify — FIFO (front of queue only) or broadcast (everyone waiting)
+    // 4. Notify — FIFO: scan the queue in order, notify the first entry whose own
+    // service actually fits, then stop (entries ahead of it that don't fit stay waiting).
+    // Broadcast: notify every entry whose service fits, each isolated so one bad
+    // send doesn't stop the rest.
     if (prefsRow.waitlist_mode === "broadcast") {
       for (const entry of entries) {
         try {
-          await notifyEntry(supabaseAdmin, entry, emailParams);
+          if (!(await hasAvailableSlot(entry.service_id))) continue;
+          await notifyEntry(supabaseAdmin, entry, emailParamsFor(entry.service_id));
         } catch (err) {
           console.error("[notifyWaitlist] broadcast entry failed:", entry.id, err);
         }
       }
     } else {
-      await notifyEntry(supabaseAdmin, entries[0], emailParams);
+      for (const entry of entries) {
+        if (await hasAvailableSlot(entry.service_id)) {
+          await notifyEntry(supabaseAdmin, entry, emailParamsFor(entry.service_id));
+          break;
+        }
+      }
     }
   } catch (err) {
     console.error("[notifyWaitlist] failed:", err);
