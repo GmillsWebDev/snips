@@ -351,6 +351,30 @@ export const actions: Actions = {
 
     if (bookingErr || !booking) return fail(500, { error: 'Could not create booking. Please try again.' })
 
+    try {
+      const bookedDate = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/London',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      })
+        .format(new Date(start_at))
+        .split('/')
+        .reverse()
+        .join('-')
+
+      await admin
+        .from('waitlist_entries')
+        .update({ status: 'booked' })
+        .eq('customer_id', resolved_customer_id)
+        .eq('shop_id', shop.id)
+        .eq('service_id', service_id)
+        .eq('requested_date', bookedDate)
+        .eq('status', 'notified')
+    } catch {
+      // Non-fatal — booking is already created
+    }
+
     if (discount_code_id) {
       try {
         await trackDiscountUse(admin, discount_code_id, resolved_customer_id, booking.id)

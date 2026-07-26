@@ -109,6 +109,22 @@ Deno.serve(async (req) => {
         } catch (emailErr) {
           console.error("Booking accepted email error:", emailErr);
         }
+
+        // Confirms the waitlist entry whether the customer booked via the "Book now"
+        // link (already "booked") or booked some other way while still "notified".
+        try {
+          await supabase
+            .from("waitlist_entries")
+            .update({ status: "booked" })
+            .eq("customer_id", booking.customer_id)
+            .eq("shop_id", booking.shop_id)
+            .eq("service_id", booking.service_id)
+            .eq("requested_date", londonDateOf(booking.start_at))
+            .in("status", ["notified", "booked"]);
+        } catch (waitlistErr) {
+          console.error("Waitlist booked-status update error:", waitlistErr);
+        }
+
         break;
       }
 
@@ -130,6 +146,21 @@ Deno.serve(async (req) => {
           }
         } catch (emailErr) {
           console.error("Booking rejected email error:", emailErr);
+        }
+
+        // Revert this customer's own waitlist entry so they still see "Slot
+        // available!" and can try booking again, rather than losing their place.
+        try {
+          await supabase
+            .from("waitlist_entries")
+            .update({ status: "notified" })
+            .eq("customer_id", booking.customer_id)
+            .eq("shop_id", booking.shop_id)
+            .eq("service_id", booking.service_id)
+            .eq("requested_date", londonDateOf(booking.start_at))
+            .eq("status", "booked");
+        } catch (waitlistErr) {
+          console.error("Waitlist notified-status revert error:", waitlistErr);
         }
 
         try {
