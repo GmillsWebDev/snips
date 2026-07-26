@@ -20,10 +20,6 @@
   let pickrContainer: HTMLDivElement
   let pickr = $state<Pickr | undefined>(undefined)
 
-  function isValidHex(v: string): boolean {
-    return /^[A-Fa-f0-9]{6}$|^[A-Fa-f0-9]{3}$/.test(v)
-  }
-
   // Shared by both the picker's own callbacks and manual hex entry, so
   // pickerValue (full "#rrggbb", drives the live preview + contrast check)
   // and hexValue (bare "rrggbb", what's actually submitted) never drift apart.
@@ -91,9 +87,22 @@
     pickr.applyColor(true)
   })
 
+  // Only live-apply once the value is a genuinely complete 6-digit hex.
+  // Checking the 3-digit shorthand on every keystroke would also match a
+  // 3-character prefix of an in-progress 6-digit value (e.g. typing toward
+  // "ff0000" passes through "ff0", itself valid shorthand for "ffff00") and
+  // hijack the rest of the input. 3-digit entry is still supported — see
+  // handleHexBlur below — just not evaluated mid-keystroke.
   function handleHexInput(e: Event) {
     const v = (e.target as HTMLInputElement).value
-    if (isValidHex(v)) pickerValue = '#' + v
+    if (/^[A-Fa-f0-9]{6}$/.test(v)) pickerValue = '#' + v
+  }
+
+  // Accepts a deliberately-entered 3-digit shorthand once the user is done
+  // typing (tabs or clicks away), rather than mid-keystroke.
+  function handleHexBlur(e: Event) {
+    const v = (e.target as HTMLInputElement).value
+    if (/^[A-Fa-f0-9]{3}$/.test(v)) pickerValue = '#' + v
   }
 </script>
 
@@ -115,6 +124,7 @@
       maxlength="6"
       bind:value={hexValue}
       oninput={handleHexInput}
+      onblur={handleHexBlur}
     />
   </div>
 </div>
