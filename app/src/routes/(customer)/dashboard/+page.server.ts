@@ -44,11 +44,14 @@ export type LoyaltyLogEntry = {
 export type WaitlistEntry = {
   id: string
   requestedDate: string
+  requestedDateRaw: string
   status: 'waiting' | 'notified'
   position: number
   expiresAt: string | null
+  serviceId: string
   serviceName: string
   shopName: string
+  shopSlug: string | null
 }
 
 const TIMEZONE = 'Europe/London'
@@ -114,8 +117,9 @@ type RawWaitlistRow = {
   notified_at: string | null
   expires_at: string | null
   position: number
+  service_id: string
   services: { name: string } | null
-  shops: { name: string } | null
+  shops: { name: string; slug: string } | null
 }
 
 export const load: PageServerLoad = async ({ locals, parent }) => {
@@ -220,7 +224,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
 
     admin
       .from('waitlist_entries')
-      .select('id, requested_date, status, notified_at, expires_at, position, services ( name ), shops ( name )')
+      .select('id, requested_date, status, notified_at, expires_at, position, service_id, services ( name ), shops ( name, slug )')
       .eq('customer_id', customerId)
       .in('status', ['waiting', 'notified'])
       .gte('requested_date', todayInLondon())
@@ -291,11 +295,14 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
   const waitlistEntries: WaitlistEntry[] = ((waitlistResult.data ?? []) as unknown as RawWaitlistRow[]).map(row => ({
     id: row.id,
     requestedDate: formatWaitlistDate(row.requested_date),
+    requestedDateRaw: row.requested_date,
     status: row.status as 'waiting' | 'notified',
     position: row.position,
     expiresAt: row.expires_at ? formatExpiresAt(row.expires_at) : null,
+    serviceId: row.service_id,
     serviceName: row.services?.name ?? '',
     shopName: row.shops?.name ?? '',
+    shopSlug: row.shops?.slug ?? null,
   }))
 
   return {

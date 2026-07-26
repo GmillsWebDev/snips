@@ -82,7 +82,61 @@
       Past
     </button>
   </div>
+  {#if data.waitlistEntries.length > 0}
+    <div class="waitlist-card">
+      <h2 class="waitlist-card__title">Waitlist</h2>
 
+      <ul class="waitlist-list" role="list">
+        {#each data.waitlistEntries as entry (entry.id)}
+          <li class="waitlist-row">
+            <div class="waitlist-row__info">
+              <span class="waitlist-row__service">{entry.serviceName} &middot; {entry.shopName}</span>
+              <span class="waitlist-row__date">{entry.requestedDate}</span>
+              <div class="waitlist-row__status-line">
+                {#if entry.status === 'waiting'}
+                  <span class="waitlist-status waitlist-status--waiting">In queue</span>
+                  <span class="waitlist-row__detail">Position #{entry.position}</span>
+                {:else}
+                  <span class="waitlist-status waitlist-status--notified">Slot available!</span>
+                  {#if entry.expiresAt}
+                    <span class="waitlist-row__detail">Book by {entry.expiresAt}</span>
+                  {/if}
+                {/if}
+              </div>
+            </div>
+
+            <div class="waitlist-row__actions">
+              {#if entry.status === 'notified' && entry.shopSlug}
+                <a
+                  href="/book/{entry.shopSlug}?date={entry.requestedDateRaw}&service={entry.serviceId}"
+                  class="waitlist-row__book-now"
+                >
+                  Book now
+                </a>
+              {/if}
+
+              <form
+                method="POST"
+                action="?/leaveWaitlist"
+                use:enhance={() => {
+                  leavingWaitlistId = entry.id
+                  return async ({ update }) => {
+                    leavingWaitlistId = null
+                    await update()
+                  }
+                }}
+              >
+                <input type="hidden" name="entryId" value={entry.id} />
+                <button type="submit" class="waitlist-row__leave" disabled={leavingWaitlistId === entry.id}>
+                  {leavingWaitlistId === entry.id ? 'Leaving…' : 'Leave waitlist'}
+                </button>
+              </form>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
   {#if activeTab === 'upcoming'}
     {#if data.upcomingBookings.length === 0}
       <div class="empty">
@@ -194,51 +248,6 @@
           {/each}
         </ul>
       {/if}
-    </div>
-  {/if}
-
-  {#if data.waitlistEntries.length > 0}
-    <div class="waitlist-card">
-      <h2 class="waitlist-card__title">Waitlist</h2>
-
-      <ul class="waitlist-list" role="list">
-        {#each data.waitlistEntries as entry (entry.id)}
-          <li class="waitlist-row">
-            <div class="waitlist-row__info">
-              <span class="waitlist-row__service">{entry.serviceName} &middot; {entry.shopName}</span>
-              <span class="waitlist-row__date">{entry.requestedDate}</span>
-              <div class="waitlist-row__status-line">
-                {#if entry.status === 'waiting'}
-                  <span class="waitlist-status waitlist-status--waiting">In queue</span>
-                  <span class="waitlist-row__detail">Position #{entry.position}</span>
-                {:else}
-                  <span class="waitlist-status waitlist-status--notified">Slot available!</span>
-                  {#if entry.expiresAt}
-                    <span class="waitlist-row__detail">Book by {entry.expiresAt}</span>
-                  {/if}
-                {/if}
-              </div>
-            </div>
-
-            <form
-              method="POST"
-              action="?/leaveWaitlist"
-              use:enhance={() => {
-                leavingWaitlistId = entry.id
-                return async ({ update }) => {
-                  leavingWaitlistId = null
-                  await update()
-                }
-              }}
-            >
-              <input type="hidden" name="entryId" value={entry.id} />
-              <button type="submit" class="waitlist-row__leave" disabled={leavingWaitlistId === entry.id}>
-                {leavingWaitlistId === entry.id ? 'Leaving…' : 'Leave waitlist'}
-              </button>
-            </form>
-          </li>
-        {/each}
-      </ul>
     </div>
   {/if}
 </div>
@@ -688,6 +697,34 @@
     &:disabled {
       opacity: 0.5;
       cursor: not-allowed;
+    }
+  }
+
+  .waitlist-row__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-2);
+  }
+
+  .waitlist-row__book-now {
+    font-size: var(--font-size-xs);
+    font-family: var(--font-sans);
+    font-weight: 600;
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--color-primary);
+    border-radius: var(--radius-md);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    cursor: pointer;
+    transition: var(--transition);
+    white-space: nowrap;
+    text-decoration: none;
+    text-align: center;
+
+    &:hover {
+      background: var(--color-primary-hover);
+      border-color: var(--color-primary-hover);
     }
   }
 </style>
