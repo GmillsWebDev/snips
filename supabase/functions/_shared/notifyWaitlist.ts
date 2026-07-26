@@ -165,7 +165,7 @@ export async function notifyWaitlist({
       return available;
     }
 
-    const siteUrl = Deno.env.get("SITE_URL") ?? "https://snips.netlify.app";
+    const siteUrl = Deno.env.get("SITE_URL") ?? "https://jottem.netlify.app";
     const appointmentDate = formatAppointmentDate(cancelledDate);
     const emailParamsFor = (serviceId: string) => ({
       shopName: shop.name,
