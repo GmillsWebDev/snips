@@ -13,7 +13,16 @@ export type RewardTier = {
   reward_value_pence: number | null
 }
 
+export type CustomerWaitlistEntry = {
+  service_id: string
+  requested_date: string
+}
+
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>
+
+function todayInLondon(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+}
 
 async function trackDiscountUse(
   admin: AdminClient,
@@ -218,7 +227,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
       .single(),
     admin
       .from('shop_preferences')
-      .select('booking_window_days, loyalty_enabled')
+      .select('booking_window_days, loyalty_enabled, waitlist_enabled')
       .eq('shop_id', shopRaw.id)
       .single(),
     admin
@@ -230,7 +239,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     user
       ? admin
           .from('customers')
-          .select('loyalty_points')
+          .select('id, loyalty_points')
           .eq('shop_id', shopRaw.id)
           .eq('user_id', user.id)
           .maybeSingle()
@@ -246,6 +255,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
   if (barberResult.error && barberResult.error.code !== 'PGRST116') throw barberResult.error
 
   const loyaltyEnabled = prefsResult.data?.loyalty_enabled ?? false
+  const waitlistEnabled = prefsResult.data?.waitlist_enabled ?? false
 
   const shop = {
     id: shopRaw.id,
@@ -253,6 +263,17 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     plan_type: shopRaw.plan_type,
     timezone: shopRaw.timezone,
     booking_window_days: prefsResult.data?.booking_window_days ?? 30,
+  }
+
+  let customerWaitlistEntries: CustomerWaitlistEntry[] = []
+  const waitlistCustomerId = customerResult.data?.id ?? null
+  if (waitlistEnabled && waitlistCustomerId) {
+    const { data: entries } = await admin
+      .from('waitlist_entries')
+      .select('service_id, requested_date')
+      .eq('customer_id', waitlistCustomerId)
+      .in('status', ['waiting', 'notified'])
+    customerWaitlistEntries = entries ?? []
   }
 
   return {
@@ -263,6 +284,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     rewardTiers: (tiersResult.data ?? []) as RewardTier[],
     customerLoyaltyPoints: customerResult.data?.loyalty_points ?? null,
     branding: brandingResult.data ?? null,
+    waitlistEnabled,
+    customerWaitlistEntries,
   }
 }
 
@@ -328,6 +351,30 @@ export const actions: Actions = {
 
     if (bookingErr || !booking) return fail(500, { error: 'Could not create booking. Please try again.' })
 
+    try {
+      const bookedDate = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/London',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      })
+        .format(new Date(start_at))
+        .split('/')
+        .reverse()
+        .join('-')
+
+      await admin
+        .from('waitlist_entries')
+        .update({ status: 'booked' })
+        .eq('customer_id', resolved_customer_id)
+        .eq('shop_id', shop.id)
+        .eq('service_id', service_id)
+        .eq('requested_date', bookedDate)
+        .eq('status', 'notified')
+    } catch {
+      // Non-fatal — booking is already created
+    }
+
     if (discount_code_id) {
       try {
         await trackDiscountUse(admin, discount_code_id, resolved_customer_id, booking.id)
@@ -355,5 +402,116 @@ export const actions: Actions = {
     }
 
     return redirect(303, `/book/${params.slug}/confirm?id=${booking.id}`)
+  },
+
+  joinWaitlist: async ({ request, locals }) => {
+    const { user } = await locals.safeGetSession()
+    if (!user) return fail(401, { message: 'You must be signed in to join the waitlist.' })
+
+    const formData = await request.formData()
+    const shopId = String(formData.get('shopId') ?? '')
+    const serviceId = String(formData.get('serviceId') ?? '')
+    const requestedDate = String(formData.get('requestedDate') ?? '')
+
+    if (!shopId || !serviceId || !requestedDate) {
+      return fail(400, { message: 'Missing required details.' })
+    }
+
+    if (requestedDate <= todayInLondon()) {
+      return fail(400, { message: 'The requested date must be in the future.' })
+    }
+
+    const admin = createSupabaseAdminClient()
+
+    const { data: prefs, error: prefsErr } = await admin
+      .from('shop_preferences')
+      .select('waitlist_enabled')
+      .eq('shop_id', shopId)
+      .single()
+
+    if (prefsErr) return fail(500, { message: 'Could not join the waitlist. Please try again.' })
+    if (!prefs.waitlist_enabled) return fail(400, { message: 'The waitlist is not available for this shop.' })
+
+    const { data: service, error: serviceErr } = await admin
+      .from('services')
+      .select('id')
+      .eq('id', serviceId)
+      .eq('shop_id', shopId)
+      .eq('is_active', true)
+      .eq('is_deleted', false)
+      .maybeSingle()
+
+    if (serviceErr || !service) return fail(400, { message: 'Service not found.' })
+
+    let customerId: string | null
+    const { data: existingCustomer } = await admin
+      .from('customers')
+      .select('id')
+      .eq('shop_id', shopId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+
+    if (existingCustomer) {
+      customerId = existingCustomer.id
+    } else {
+      if (!user.email) return fail(400, { message: 'Could not find your account details.' })
+      customerId = await resolveCustomer(admin, {
+        shopId,
+        email: user.email,
+        firstName: String(user.user_metadata?.first_name ?? ''),
+        lastName: String(user.user_metadata?.last_name ?? ''),
+        phone: '',
+        isGuest: false,
+        userId: user.id,
+      })
+      if (!customerId) return fail(500, { message: 'Could not save your details. Please try again.' })
+    }
+
+    const { data: existingEntry } = await admin
+      .from('waitlist_entries')
+      .select('id')
+      .eq('shop_id', shopId)
+      .eq('customer_id', customerId)
+      .eq('service_id', serviceId)
+      .eq('requested_date', requestedDate)
+      .in('status', ['waiting', 'notified'])
+      .maybeSingle()
+
+    if (existingEntry) {
+      return fail(400, { message: "You're already on the waitlist for this date." })
+    }
+
+    const { data: maxRow } = await admin
+      .from('waitlist_entries')
+      .select('position')
+      .eq('shop_id', shopId)
+      .eq('service_id', serviceId)
+      .eq('requested_date', requestedDate)
+      .eq('status', 'waiting')
+      .order('position', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    const position = (maxRow?.position ?? 0) + 1
+
+    const { error: insertErr } = await admin
+      .from('waitlist_entries')
+      .insert({
+        shop_id: shopId,
+        customer_id: customerId,
+        service_id: serviceId,
+        requested_date: requestedDate,
+        position,
+        status: 'waiting',
+      })
+
+    if (insertErr) {
+      if (insertErr.code === '23505') {
+        return fail(400, { message: "You're already on the waitlist for this date." })
+      }
+      return fail(500, { message: 'Could not join the waitlist. Please try again.' })
+    }
+
+    return { success: true }
   },
 }

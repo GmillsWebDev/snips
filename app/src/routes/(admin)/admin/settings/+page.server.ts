@@ -13,6 +13,8 @@ export type ShopPreferences = {
   loyalty_enabled: boolean
   loyalty_points_per_booking: number | null
   loyalty_points_per_pence: number | null
+  waitlist_enabled: boolean
+  waitlist_mode: 'fifo' | 'broadcast'
 }
 
 export type ShopDisplaySettings = {
@@ -62,7 +64,7 @@ export const load: PageServerLoad = async ({ parent }) => {
   ] = await Promise.all([
     admin
       .from('shop_preferences')
-      .select('id, booking_window_days, buffer_minutes, auto_accept, deposit_required, show_shop_page, loyalty_enabled, loyalty_points_per_booking, loyalty_points_per_pence')
+      .select('id, booking_window_days, buffer_minutes, auto_accept, deposit_required, show_shop_page, loyalty_enabled, loyalty_points_per_booking, loyalty_points_per_pence, waitlist_enabled, waitlist_mode')
       .eq('shop_id', role.shop_id)
       .single(),
     admin
@@ -254,6 +256,47 @@ export const actions: Actions = {
       .eq('shop_id', role.shop_id)
 
     if (updateErr) return fail(500, { loyaltyErrors: { form: 'Failed to save loyalty settings. Please try again.' } })
+
+    return redirect(303, '/admin/settings?saved=1')
+  },
+
+  updateWaitlist: async ({ request, locals }) => {
+    type WaitlistErrors = { form?: string; waitlistMode?: string }
+
+    const { user } = await locals.safeGetSession()
+    if (!user) return fail<{ waitlistErrors: WaitlistErrors }>(403, { waitlistErrors: { form: 'Not authenticated' } })
+
+    const role = await getRole(locals.supabase, user.id)
+    if (!role) return fail<{ waitlistErrors: WaitlistErrors }>(403, { waitlistErrors: { form: 'Not authorized' } })
+
+    const formData = await request.formData()
+    const waitlistEnabled = formData.get('waitlistEnabled') === 'on' ? true : false
+    const rawMode = formData.get('waitlistMode')
+    const waitlistMode = rawMode !== null ? String(rawMode) : ''
+
+    const waitlistErrors: WaitlistErrors = {}
+
+    // The mode radios are disabled in the UI while the waitlist is off, so
+    // disabled inputs are omitted from the submission — only require a valid
+    // selection when the waitlist is actually being enabled.
+    if (waitlistEnabled && waitlistMode !== 'fifo' && waitlistMode !== 'broadcast') {
+      waitlistErrors.waitlistMode = 'Please make a selection for the waitlist mode'
+    }
+
+    if (Object.keys(waitlistErrors).length > 0) {
+      return fail(400, { waitlistErrors })
+    }
+
+    const resolvedMode = waitlistMode === 'fifo' || waitlistMode === 'broadcast' ? waitlistMode : 'fifo'
+
+    const admin = createSupabaseAdminClient()
+
+    const { error: updateErr } = await admin
+      .from('shop_preferences')
+      .update({ waitlist_enabled: waitlistEnabled, waitlist_mode: resolvedMode })
+      .eq('shop_id', role.shop_id)
+
+    if (updateErr) return fail(500, { waitlistErrors: { form: 'Failed to save waitlist settings. Please try again.' } })
 
     return redirect(303, '/admin/settings?saved=1')
   },

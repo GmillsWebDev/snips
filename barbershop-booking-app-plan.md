@@ -1,6 +1,6 @@
 # Barbershop Booking App — Full Technical Plan
 
-> **Stack:** SvelteKit · Supabase · Brevo · Stripe (later)  
+> **Stack:** SvelteKit · Supabase · Resend · Stripe (later)  
 > **Scope:** UK-only, single timezone (`Europe/London`)  
 > **MVP Target:** Solo barber / single chair, expandable to multi-chair shops
 
@@ -14,7 +14,7 @@
 4. [Booking State Machine](#4-booking-state-machine)
 5. [SvelteKit Route Structure](#5-sveltekit-route-structure)
 6. [Supabase Edge Functions](#6-supabase-edge-functions)
-7. [Brevo Integration Points](#7-brevo-integration-points)
+7. [Resend Email Templates](#7-resend-email-templates)
 8. [Row Level Security Strategy](#8-row-level-security-strategy)
 9. [Solo → Multi Expansion Path](#9-solo--multi-expansion-path)
 10. [Feature List by Priority](#10-feature-list-by-priority)
@@ -29,7 +29,7 @@
 | Frontend | SvelteKit (SSR + client routing) |
 | Backend / DB | Supabase (Postgres + RLS + Edge Functions) |
 | Auth | Supabase Auth (email/password, magic link, guest flow) |
-| Email / SMS / WhatsApp | Brevo (transactional + scheduled) |
+| Email | Resend (transactional) |
 | Payments (later) | Stripe |
 | Hosting | Netlify |
 
@@ -75,6 +75,8 @@ loyalty_enabled               boolean NOT NULL DEFAULT false
 loyalty_points_per_booking    integer NOT NULL DEFAULT 10
 loyalty_points_per_pence      integer NOT NULL DEFAULT 0   -- alternative: 1 point per N pence spent
 notify_loyalty_tier_reached   boolean NOT NULL DEFAULT true
+waitlist_enabled              boolean NOT NULL DEFAULT false
+waitlist_mode                 text NOT NULL DEFAULT 'fifo'   -- 'fifo' | 'broadcast'
 created_at          timestamptz
 updated_at          timestamptz           -- auto-updated via handle_updated_at() trigger
 ```
@@ -212,23 +214,31 @@ start_at            timestamptz
 end_at              timestamptz        -- derived: start_at + service.duration
 notes               text               -- customer-facing notes
 internal_notes      text               -- owner/barber only
-cancellation_reason text
-deposit_paid_pence  int DEFAULT 0
-created_at          timestamptz
-updated_at          timestamptz
+cancellation_reason             text
+deposit_paid_pence              int DEFAULT 0
+discount_code_id                uuid → discount_codes NULL
+discount_amount_pence           integer NULL
+loyalty_tier_id                 uuid → loyalty_reward_tiers NULL
+loyalty_discount_amount_pence   integer NULL
+created_at                      timestamptz
+updated_at                      timestamptz
 ```
 
-### `waitlist`
+### `waitlist_entries`
 ```sql
 id              uuid PK
-shop_id         uuid → shops
-customer_id     uuid → customers
-service_id      uuid → services
-barber_id       uuid → barbers     -- nullable: any barber is ok
-preferred_date  date
-notified_at     timestamptz        -- null until a slot opens
-created_at      timestamptz
+shop_id         uuid → shops (cascade delete)
+customer_id     uuid → customers (cascade delete)
+service_id      uuid → services (cascade delete)
+requested_date  date NOT NULL
+position        integer NOT NULL DEFAULT 0   -- queue order for FIFO mode
+status          text NOT NULL DEFAULT 'waiting'   -- 'waiting' | 'notified' | 'booked' | 'expired' | 'closed'
+notified_at     timestamptz NULL
+expires_at      timestamptz NULL   -- set on notify (now() + 24h); also stamped on manual "leave waitlist"
+created_at      timestamptz NOT NULL DEFAULT now()
 ```
+
+> Built in Step 8.7, replacing the original `waitlist` table design above (which is still present in the DB as an unused legacy table — never dropped, nothing reads or writes it). Uniqueness is enforced via a **partial** unique index on `(shop_id, customer_id, service_id, requested_date) WHERE status IN ('waiting', 'notified')` rather than a table-wide constraint, so a customer can rejoin the waitlist for the same shop/service/date after leaving (`closed`) or expiring (`expired`) — a table-wide constraint would have permanently blocked re-joining once a row existed in any status. See "Notes & Decisions Log" for the full story.
 
 ### `reviews`
 ```sql
@@ -270,27 +280,50 @@ created_at  timestamptz
 
 ### `notification_log`
 ```sql
-id         uuid PK
-booking_id uuid → bookings
-type       text         -- 'confirmation' | 'accepted' | 'rejected' | 'cancelled' | 'reminder' | 'review_invite' | 'waitlist'
-channel    text         -- 'email' | 'sms' | 'whatsapp'
-status     text         -- 'sent' | 'failed' | 'bounced'
-sent_at    timestamptz  -- defaults to now()
+id          uuid PK
+booking_id  uuid → bookings NULL   -- nullable since Step 8.7 (waitlist notifications have no booking yet)
+customer_id uuid → customers NULL  -- added Step 8.7, for notifications not tied to a booking
+type        text         -- 'confirmation' | 'accepted' | 'rejected' | 'cancelled' | 'reminder' | 'review_invite' | 'waitlist'
+channel     text         -- 'email' | 'sms' | 'whatsapp'
+status      text         -- 'sent' | 'failed' | 'bounced'
+sent_at     timestamptz  -- defaults to now()
 ```
 
-> Logged by each edge function immediately after a successful Resend API call. All current sends use `channel = 'email'` and `status = 'sent'`. The `sent_at` column auto-populates via a `DEFAULT now()` so edge functions don't need to supply it. The admin booking detail page queries this table and renders a "Notification history" panel showing all logged sends for that booking.
+> Logged by each edge function immediately after a successful Resend API call. All current sends use `channel = 'email'` and `status = 'sent'`. The `sent_at` column auto-populates via a `DEFAULT now()` so edge functions don't need to supply it. The admin booking detail page queries this table and renders a "Notification history" panel showing all logged sends for that booking. `type = 'waitlist'` (an already-allowed CHECK value, predating Step 8.7) is used for waitlist-slot-available emails, logged against `customer_id` rather than `booking_id`.
 
 ### `discount_codes`
 ```sql
-id          uuid PK
-shop_id     uuid → shops
-code        text UNIQUE
-type        text               -- 'percent' | 'fixed_pence'
-value       int
-max_uses    int
-uses_count  int DEFAULT 0
-expires_at  timestamptz
-is_active   boolean
+id                     uuid PK
+shop_id                uuid → shops
+code                   text               -- normalised to uppercase; UNIQUE per shop
+description            text
+discount_type          text               -- 'percentage' | 'fixed'
+discount_value         integer            -- percentage: 1–100; fixed: pence (e.g. 500 = £5)
+min_spend_pence        integer NULL       -- NULL = no minimum
+max_uses               integer NULL       -- NULL = unlimited
+max_uses_per_customer  integer NULL       -- NULL = unlimited; 1 = single-use per customer
+times_used             integer DEFAULT 0
+valid_from             timestamptz NULL
+valid_until            timestamptz NULL
+is_active              boolean DEFAULT true
+created_at             timestamptz
+-- UNIQUE (shop_id, code)
+```
+
+### `discount_code_services`
+```sql
+discount_code_id  uuid → discount_codes (cascade delete)  PK
+service_id        uuid → services       (cascade delete)  PK
+-- No rows = code applies to all services; one or more rows = restricted to those services
+```
+
+### `discount_code_uses`
+```sql
+id                uuid PK
+discount_code_id  uuid → discount_codes
+customer_id       uuid → customers NULL  -- nullable for guest bookings
+booking_id        uuid → bookings NULL
+used_at           timestamptz
 ```
 
 ### `user_roles`
@@ -329,8 +362,8 @@ COMPLETED      CANCELLED
 |---|---|---|
 | → PENDING | Customer | `bookingConfirmation` to customer; owner alert if not auto-accept |
 | PENDING → ACCEPTED | Owner / auto-accept | `bookingAccepted` to customer |
-| PENDING → REJECTED | Owner | `bookingRejected` to customer |
-| ACCEPTED → CANCELLED | Customer or owner | `bookingCancelled` to customer; if cancelled by customer, plain alert to owner |
+| PENDING → REJECTED | Owner | `bookingRejected` to customer; if the booking redeemed loyalty points, they are auto-refunded (see Notes & Decisions Log) |
+| ACCEPTED → CANCELLED | Customer or owner | `bookingCancelled` to customer; if cancelled by customer, plain alert to owner. If the booking redeemed loyalty points, the admin booking detail page prompts a manual refund (see Notes & Decisions Log) |
 | ACCEPTED → COMPLETED | Owner marks done | `reviewInvite` to customer |
 | ACCEPTED → NO_SHOW | Owner marks | No email; internal log only |
 
@@ -346,32 +379,42 @@ src/routes/
 │   ├── book/[slug]/               Public booking flow (guest or authed)
 │   │   ├── +page.svelte           Service → Barber (if multi) → Date/Time → Details
 │   │   └── confirm/               Booking confirmation page
+│   ├── reviews/[slug]/            Public reviews page
 │   ├── login/
 │   ├── register/
-│   └── reviews/[slug]/            Public reviews page
+│   │   └── confirm/               Post-register email-sent confirmation
+│   ├── forgot-password/
+│   ├── reset-password/
+│   ├── signout/
+│   └── auth/callback/             Supabase OAuth / magic-link callback handler
 │
 ├── (customer)/                    Authed customers
 │   ├── dashboard/                 Upcoming + past bookings (tabbed), account settings link
 │   ├── booking/[id]/              Booking detail + cancel action
 │   ├── booking/[id]/review/       Review submission form (completed bookings only)
-│   └── account/                   Profile (name, phone), notification prefs (email/whatsapp/sms)
+│   └── account/                   Profile (name, phone), notification prefs (email)
 │
 ├── (admin)/                       Owner + staff
-│   ├── dashboard/                 Today's bookings, quick stats
+│   ├── dashboard/                 Today's bookings, quick stats, expiry alerts
 │   ├── bookings/
-│   │   ├── +page.svelte           All bookings (filterable list + calendar toggle)
-│   │   └── [id]/                  Booking detail, accept/reject, internal notes
-│   ├── calendar/                  Weekly calendar view
-│   ├── customers/                 Customer list + loyalty points + notes
-│   │   └── [id]/                  Customer detail + loyalty log + manual adjust + redeem points
-│   ├── services/                  CRUD services
-│   ├── barbers/                   CRUD barbers (multi only)
-│   ├── schedule/                  Availability rules + block slots
-│   ├── analytics/                 Charts: bookings, revenue, no-shows
-│   ├── notifications/             Email template preview + history
+│   │   ├── +page.svelte           All bookings (filterable by status / date / barber)
+│   │   ├── [id]/                  Booking detail, accept/reject, internal notes, notification history
+│   │   └── export/                GET endpoint — CSV export with status/date-range filters
+│   ├── calendar/                  Weekly calendar view (bookings positioned by time)
+│   ├── customers/                 Customer list + loyalty points
+│   │   └── [id]/                  Customer detail + loyalty log + manual adjust + redeem
+│   ├── services/                  CRUD services (+ /new, /[id]/edit)
+│   ├── barbers/                   CRUD barbers — multi plan only (not yet built)
+│   ├── schedule/                  Availability rules (per barber, per day, split shifts)
+│   ├── blocked-slots/             One-off + recurring blocked slots, expiry management
+│   ├── analytics/                 Charts: bookings, revenue, popular services, retention
+│   ├── reviews/                   Reviews list + visibility toggle
 │   ├── discount-codes/            CRUD discount codes
 │   └── settings/                  Single page: booking prefs + display settings + branding
 │       └── billing/               Plan management (future Stripe — not yet built)
+│
+└── api/
+    └── validate-discount/         POST endpoint — validates a discount code at booking time
 ```
 
 ---
@@ -381,14 +424,14 @@ src/routes/
 | Function | Trigger | Purpose | Status |
 |---|---|---|---|
 | `on-booking-created` | DB webhook | Send `bookingConfirmation` via Resend; check auto-accept; alert owner if manual | ✅ Built |
-| `on-booking-updated` | DB webhook | Send accepted / rejected / cancelled / review-invite emails based on new status. On `booking_completed`, also awards loyalty points and checks whether the new balance crosses any active tier threshold — fires `loyaltyTierReached` email if so (deduplication via `notification_log`) | ✅ Built (loyalty tier check planned — step 8.9) |
+| `on-booking-updated` | DB webhook | Send accepted / rejected / cancelled / review-invite emails based on new status. On `booking_completed`, also awards loyalty points and checks whether the new balance crosses any active tier threshold — fires `loyaltyTierReached` email if so (deduplication via `notification_log`). On `cancelled` / `rejected`, calls the `notifyWaitlist` shared helper (Step 8.7) to notify the waitlist for the freed-up date, wrapped in try/catch so a failure here never affects the booking status update | ✅ Built (loyalty tier check planned — step 8.9) |
 | `send-reminders` | Cron (daily 7am UTC) | Find accepted bookings within 24hrs, deduplicate via `notification_log`, send `bookingReminder`; respects `email_reminders` preference | ✅ Built |
 | `send-guest-booking-link` | HTTP (called by booking action) | Send magic link email to guest customers so they can manage their booking | ✅ Built |
-| `get-available-slots` | HTTP (called by frontend) | Compute open slots from rules, blocks & existing bookings; handles split shifts | ✅ Built |
+| `get-available-slots` | HTTP (called by frontend, and by `notifyWaitlist` to re-check availability) | Compute open slots from rules, blocks & existing bookings; handles split shifts | ✅ Built |
 | `extend-recurring-blocks` | Cron (daily 3am UTC) | Top up recurring blocked slot series expiring within 14 days; fallback to manual extend UI | ✅ Built |
 | `test-resend-connection` | HTTP (dev/admin only) | Test Resend API key and connectivity | ✅ Built |
-| `expire-pending` | Cron (hourly) | Auto-expire pending bookings older than X hrs | ⬜ Planned |
-| `notify-waitlist` | DB webhook on cancel | Find waitlisted customers, send `waitlistNotification` | ⬜ Planned |
+| `expire-pending` | Cron (hourly) | Auto-expire pending bookings older than X hrs | ⚠️ Deployed but unverified — exists on the remote project (deployed 2026-04-10, never redeployed since); not reviewed or exercised this session, flagged for a closer look next time |
+| `notify-waitlist` | DB webhook on cancel | Legacy standalone stub — queries the old `waitlist` table with pre-Resend (Brevo) email params. Superseded by Step 8.7's `notifyWaitlist` shared helper, which is called directly from `on-booking-updated` instead of via this function. Left deployed as-is (harmless dead code) rather than removed | ⚠️ Superseded, not deleted |
 
 ### Shared helpers (`supabase/functions/_shared/`)
 
@@ -396,6 +439,7 @@ src/routes/
 |---|---|
 | `supabase.ts` | `createAdminClient()` — service-role Supabase client for edge functions |
 | `sendEmail.ts` | `sendEmail({ to, subject, html })` — wraps Resend API, reads `RESEND_API_KEY` from env, throws on non-2xx |
+| `notifyWaitlist.ts` | Added Step 8.7. `notifyWaitlist({ supabaseAdmin, shopId, serviceId, cancelledDate })` — checks `waitlist_enabled`, re-confirms a slot is actually open via a live HTTP call to `get-available-slots`, then emails the front of the queue (fifo) or everyone waiting (broadcast). Entire body wrapped in try/catch, never throws — see "Notes & Decisions Log" |
 
 ---
 
@@ -411,7 +455,7 @@ All templates live in `supabase/functions/_templates/` as TypeScript files. Each
 | `bookingCancelled.ts` | Status → cancelled | Customer | ✅ Built |
 | `bookingReminder.ts` | 24hr cron | Customer | ✅ Built |
 | `reviewInvite.ts` | Status → completed | Customer | ✅ Built |
-| `waitlistNotification.ts` | Slot opens (planned) | Waitlisted customer | ✅ Built (edge fn pending) |
+| `waitlistNotification.ts` | Slot opens (a cancellation/rejection frees the date, and `get-available-slots` confirms a slot is actually open) | Waitlisted customer(s) | ✅ Built — wired via `notifyWaitlist.ts`, Step 8.7 |
 | `loyaltyTierReached.ts` | Customer balance crosses a tier threshold after `booking_completed` | Customer | ⬜ Planned (step 8.9) |
 
 Owner alert emails (new booking request, customer cancellation) are plain HTML strings inlined in the edge function — not separate template files, as they are internal operational messages not customer-facing.
@@ -461,7 +505,7 @@ The `plan_type` flag on the `shops` table keeps expansion clean and requires no 
 **Customer Side**
 - Book an appointment (select service, barber if multi, date/time)
 - View and cancel their own upcoming bookings
-- Email confirmation on booking and cancellation (Brevo)
+- Email confirmation on booking and cancellation (Resend)
 - Account creation / login (Supabase Auth)
 - Guest booking (no account, just email + magic link)
 
@@ -482,13 +526,13 @@ The `plan_type` flag on the `shops` table keeps expansion clean and requires no 
 ### 👍 Should Have
 
 **Customer Side**
-- Email reminder 24hrs before appointment (Brevo scheduled)
+- Email reminder 24hrs before appointment (Resend via daily cron) ✅ Built (step 7.4)
 - Rescheduling an existing booking
 
 **Owner Side**
 - Mark bookings as completed or no-show
 - Block out time slots (holidays, breaks, days off)
-- Basic analytics — bookings per day/week, popular services
+- Basic analytics — bookings per day/week, popular services ✅ Built (step 8.4)
 - Multiple barbers support (multi plan)
 
 **System**
@@ -508,12 +552,12 @@ The `plan_type` flag on the `shops` table keeps expansion clean and requires no 
 
 **Owner Side**
 - Weekly calendar view
-- Export bookings to CSV
+- Export bookings to CSV ✅ Built (step 8.6)
 - Per-barber schedule management
 - Custom confirmation message templates
 
 **System**
-- Waitlist — notify customers when a cancelled slot opens
+- Waitlist — notify customers when a cancelled slot opens ✅ Built (step 8.7)
 - Coupon / discount codes
 - Service packages (e.g. cut + beard)
 
@@ -583,6 +627,16 @@ The `plan_type` flag on the `shops` table keeps expansion clean and requires no 
 | Loyalty redemption is admin-only | Redemption is triggered from the admin booking detail page or the admin customer detail page, not by the customer. Customers see their balance and log on the dashboard but cannot self-redeem. | Redemption is a face-to-face conversation (the customer claims a reward at the chair). Giving customers a self-service redemption button introduces fraud risk and UX complexity without clear benefit for a solo/small-shop context. |
 | Loyalty log colour scheme | `booking_completed` (earned) → green (`--color-accepted-text`). `manual_adjustment` positive → green. `manual_adjustment` negative → red (`--color-rejected-text`). `redeemed` → amber (#d97706). | Redeemed entries are intentionally positive events (the customer got a reward) — rendering them red alongside negative adjustments would be misleading. Amber distinguishes them from both earned (green) and penalised (red). |
 | Tier deletion guard | Before hard-deleting a `loyalty_reward_tiers` row, the `?/deleteTier` action counts `loyalty_points_log` rows where `note = tier.name`. If count > 0, the action returns `fail(400, { deleteError, deletedTierId })` and the tier list shows an inline error for that row only. | Deleting a tier that appears in historical log entries would make those entries uninterpretable. The guard preserves auditability without requiring a soft-delete pattern on tiers. |
+| Loyalty points refund on rejection is automatic; on cancellation it stays manual | `bookings.loyalty_points_redeemed` / `loyalty_points_refunded` (added in `20260520000000_booking_loyalty_redemption.sql`) track points spent at booking time. When the admin **cancels** a booking, the admin booking detail page shows an amber warning banner plus a "Refund N points to customer" button (`?/refundLoyaltyPoints`) — a manual, admin-triggered step. When the admin **rejects** a booking, the same refund logic now fires automatically inside `setBookingStatus` (in `+page.server.ts`), wrapped in try/catch so a refund failure never blocks the rejection response. | Rejection is entirely the shop's decision, made before the customer has had any appointment — there's no ambiguity about whether a refund is owed, so it's safe to automate. Cancellation can be customer- or shop-initiated and sometimes follows a conversation about partial responsibility, so the admin stays in the loop rather than the system silently reversing it. |
+| Mobile date picker: continuous swipeable strip with peek affordance | `DatePicker.svelte`'s desktop view pages through the booking window 7 days at a time via prev/next arrows. Below a 640px breakpoint, the arrows are hidden and the strip instead renders every date in the booking window as one continuously swipeable row (`overflow-x: auto`, no scroll-snap). Card width and edge padding are computed in JS from the container's measured pixel width (via `ResizeObserver`) rather than CSS percentages, sized so exactly 4 full date cards are visible with a ~0.25-card-width sliver of the next/previous date peeking in at each edge. | Percentage-based sizing couldn't hit an exact peek ratio because the container's own peek-padding shrinks the box percentages resolve against — pixel math from a live measurement sidesteps that. `scroll-snap-type: mandatory` was tried first but forces the first card flush against the edge on load (there's nothing to peek at before day one), which also ate into and roughly doubled the trailing peek; dropping snap in favour of free scroll fixed both the initial-load state and kept the peek visible at any scroll position. |
+| Waitlist uniqueness: partial index, not a table-wide constraint | `waitlist_entries` was originally created (`20260521000000_waitlist.sql`) with a table-wide `UNIQUE (shop_id, customer_id, service_id, requested_date)`. A follow-up migration (`20260521000001_waitlist_partial_unique.sql`) dropped it and replaced it with a **partial** unique index scoped to `WHERE status IN ('waiting', 'notified')`. | The table-wide constraint silently blocked a customer from ever rejoining the waitlist for the same shop/service/date once a row existed in *any* status — including `closed` (left voluntarily) or `expired` (missed their 24hr window). A partial index enforces "one active entry at a time" without permanently locking out re-joining. |
+| Waitlist re-confirms availability before notifying, doesn't trust the trigger alone | `notifyWaitlist.ts` doesn't assume a cancelled/rejected booking means a slot is free — it makes a live HTTP call to `get-available-slots` with the freed date/service and bails out if `slots` comes back empty. | A shop can have multiple bookings on the same date; cancelling one doesn't guarantee the day (or that specific time) is actually bookable again if other bookings still fill it. Notifying the waitlist for a slot that isn't really open would be an obvious credibility hit. |
+| Waitlist notification mode: FIFO notifies one, broadcast notifies all | `shop_preferences.waitlist_mode` (`'fifo' | 'broadcast'`) branches `notifyWaitlist.ts`: fifo emails only `entries[0]` (lowest `position`); broadcast loops every waiting entry, each wrapped in its own try/catch so one send failure doesn't stop the rest. Both set `status = 'notified'`, `notified_at = now()`, `expires_at = now() + 24h`. | Matches the two real-world policies a shop owner might want: fair sequential queue vs. first-come-first-served scramble. Per-entry try/catch in broadcast mode is required — without it, one bad email address would silently stop everyone behind it in the loop from being notified. |
+| `notification_log` widened for waitlist notifications | `booking_id` was `NOT NULL`; a `customer_id` column didn't exist. Migration `20260521000002_notification_log_waitlist.sql` made `booking_id` nullable and added `customer_id uuid → customers`. `notifyWaitlist.ts` logs with `type: 'waitlist'` (an already-allowed CHECK value from the original schema, not a new one) and `customer_id`, omitting `booking_id`. | A waitlist notification email goes out *before* any booking exists — there's nothing to attach `booking_id` to. Reusing the pre-existing `'waitlist'` type value avoided a CHECK constraint migration on top of the nullability one. |
+| Legacy `notify-waitlist` function and `waitlist` table left in place, not deleted | An early, pre-Resend (`_shared/brevo.ts`) stub of a `notify-waitlist` HTTP function and its target `waitlist` table both predate Step 8.7's real implementation. Step 8.7 built `notifyWaitlist.ts` as a shared helper called directly from `on-booking-updated` instead of resurrecting the old function. Both legacy artifacts were left deployed/in the DB rather than removed. | Neither is read or written by any current code path, so they're harmless dead weight rather than an active risk — removing them wasn't necessary to ship Step 8.7 and was left for a dedicated cleanup pass rather than folded into this feature's diff. |
+| Deployed edge functions can silently drift from local source | `get-available-slots` was found deployed against a version from **2026-04-18** — about a month stale, predating both the split-shift availability refactor (2026-05-04) and the `shop_preferences` buffer_minutes migration (2026-05-09) it depends on. This meant the live function was running pre-refactor logic against a schema it no longer matched, and simply wasn't blocking out fully-booked days. Confirmed via `npx supabase functions list` (`updated_at` timestamps) cross-referenced against `git log` on each function's `index.ts`, then fixed with `npx supabase functions deploy get-available-slots` and verified by calling the live function directly over HTTPS. | There is no CI step or convention in this project that redeploys edge functions automatically on merge — deployment is a manual, easy-to-forget step separate from committing code. `expire-pending` and `notify-waitlist` were also found stale (both deployed 2026-04-10, never redeployed since) during this same audit — flagged for a closer look, not yet fixed. |
+| Seed scripts assume fixed UUIDs match the live environment — they don't always | `seed_july22_waitlist_test.sql` was originally written with the `seed.sql` convention's fixed barber/chair UUIDs (`a2000000-...`/`a3000000-...`). The actual live shop's barber and chair were created through real signup/onboarding with different (random) UUIDs, so the seeded bookings were attached to a barber nothing queried against — the fully-booked day silently blocked nothing. Fixed by updating the seed file's `v_barber_id`/`v_chair_id` to the real values and re-running. | Fixed-UUID seed scripts are only safe to reuse verbatim in an environment that was itself bootstrapped by `seed.sql`. A remote/shared project set up via the real app flow will have its own generated IDs, and a seed script written against the wrong ones fails silently (no error — it just inserts valid, unrelated rows) rather than loudly. Worth checking the actual `barbers`/`chairs` row IDs for the target environment before reusing a fixed-UUID seed script written for a different one. |
+| "No slots" must remain a selectable date, not a disabled one | `DatePicker.svelte` prefetches each date's availability in the background (`IntersectionObserver`) and previously used `status === 'unavailable'` to both grey out *and* `disable` the date card, and to short-circuit `selectDate()`/`pickFromMonth()`. This made a fully-booked date's "no availability" message — and the waitlist card inside it — permanently unreachable, since the button that would reveal them was disabled the moment the prefetch resolved to zero slots. Fixed so only genuinely out-of-range dates (past, or beyond the booking window) are actually unselectable; a zero-slot date keeps its muted styling but stays clickable. | The waitlist feature (Step 8.7) was fully built and wired end-to-end but invisible until this was found — a good reminder that a UI branch existing in the template isn't the same as it being reachable. Caught by reading the component's selection-guard logic line by line rather than by assuming the props/data layer was the only place to look. |
 
 ---
 
