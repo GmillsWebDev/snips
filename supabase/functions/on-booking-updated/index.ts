@@ -6,6 +6,7 @@ import { bookingAccepted, getSubject as getAcceptedSubject } from "../_templates
 import { bookingRejected, getSubject as getRejectedSubject } from "../_templates/bookingRejected.ts";
 import { bookingCancelled, getSubject as getCancelledSubject } from "../_templates/bookingCancelled.ts";
 import { reviewInvite, getSubject as getReviewSubject } from "../_templates/reviewInvite.ts";
+import { loyaltyTierReached, getSubject as getTierReachedSubject } from "../_templates/loyaltyTierReached.ts";
 
 // Format a booking's start_at as a YYYY-MM-DD Europe/London calendar date —
 // used to look up waitlist entries for the day the freed-up slot falls on.
@@ -182,8 +183,14 @@ async function handleCancelled(ctx: NotificationContext): Promise<void> {
   }
 }
 
+type LoyaltyAwardResult = {
+  pointsAwarded: number;
+  oldBalance: number;
+  newBalance: number;
+};
+
 // deno-lint-ignore no-explicit-any
-async function awardLoyaltyPoints(supabase: NotificationContext["supabase"], booking: any, fullBooking: any): Promise<void> {
+async function awardLoyaltyPoints(supabase: NotificationContext["supabase"], booking: any, fullBooking: any): Promise<LoyaltyAwardResult | null> {
   try {
     const { data: loyaltyPrefs } = await supabase
       .from("shop_preferences")
@@ -191,7 +198,7 @@ async function awardLoyaltyPoints(supabase: NotificationContext["supabase"], boo
       .eq("shop_id", fullBooking.shop_id)
       .single();
 
-    if (!loyaltyPrefs?.loyalty_enabled) return;
+    if (!loyaltyPrefs?.loyalty_enabled) return null;
 
     const { data: serviceData } = await supabase
       .from("services")
@@ -212,7 +219,7 @@ async function awardLoyaltyPoints(supabase: NotificationContext["supabase"], boo
       points += Math.floor(pricePence / loyaltyPrefs.loyalty_points_per_pence);
     }
 
-    if (points <= 0) return;
+    if (points <= 0) return null;
 
     await supabase.from("loyalty_points_log").insert({
       customer_id: fullBooking.customer_id,
@@ -229,18 +236,99 @@ async function awardLoyaltyPoints(supabase: NotificationContext["supabase"], boo
       .eq("id", fullBooking.customer_id)
       .single();
 
+    const oldBalance = customerData?.loyalty_points ?? 0;
+    const newBalance = oldBalance + points;
+
     await supabase
       .from("customers")
-      .update({ loyalty_points: (customerData?.loyalty_points ?? 0) + points })
+      .update({ loyalty_points: newBalance })
       .eq("id", fullBooking.customer_id);
+
+    return { pointsAwarded: points, oldBalance, newBalance };
   } catch (loyaltyErr) {
     console.error("Loyalty points error:", loyaltyErr);
+    return null;
+  }
+}
+
+// Checks whether the points just awarded pushed the customer's balance past
+// one or more active reward tier thresholds for the first time, and emails
+// them for each one crossed. Entirely best-effort — never affects the points
+// award itself, which has already been committed by the time this runs.
+async function checkLoyaltyTierReached(ctx: NotificationContext, award: LoyaltyAwardResult): Promise<void> {
+  const { supabase, booking, fullBooking, baseParams, emailEnabled } = ctx;
+
+  try {
+    if (award.pointsAwarded === 0) return;
+    if (!emailEnabled) return;
+
+    const { data: notifPrefs } = await supabase
+      .from("shop_preferences")
+      .select("notify_loyalty_tier_reached")
+      .eq("shop_id", fullBooking.shop_id)
+      .single();
+
+    if (!notifPrefs?.notify_loyalty_tier_reached) return;
+
+    const { data: tiers } = await supabase
+      .from("loyalty_reward_tiers")
+      .select("id, name, reward_description, points_required")
+      .eq("shop_id", booking.shop_id)
+      .eq("is_active", true)
+      .order("points_required", { ascending: true });
+
+    // deno-lint-ignore no-explicit-any
+    const newlyUnlocked = (tiers ?? []).filter((tier: any) =>
+      tier.points_required > award.oldBalance && tier.points_required <= award.newBalance
+    );
+
+    if (newlyUnlocked.length === 0) return;
+
+    const { data: shopData } = await supabase
+      .from("shops")
+      .select("slug")
+      .eq("id", booking.shop_id)
+      .single();
+
+    const siteUrl = Deno.env.get("SITE_URL") ?? "https://jottem.netlify.app";
+    const bookingUrl = `${siteUrl}/book/${shopData?.slug ?? ""}`;
+
+    // deno-lint-ignore no-explicit-any
+    for (const tier of newlyUnlocked as any[]) {
+      try {
+        await sendEmail({
+          to: fullBooking.customer.email,
+          subject: getTierReachedSubject({ tierName: tier.name }),
+          html: loyaltyTierReached({
+            shopName: baseParams.shopName,
+            customerName: baseParams.customerName,
+            tierName: tier.name,
+            rewardDescription: tier.reward_description,
+            currentPoints: award.newBalance,
+            colorPrimary: baseParams.colorPrimary,
+            colorOnPrimary: baseParams.colorOnPrimary,
+            bookingUrl,
+          }),
+        });
+
+        await supabase.from("notification_log").insert({
+          customer_id: booking.customer_id,
+          type: "loyalty_tier_reached",
+          channel: "email",
+          status: "sent",
+        });
+      } catch (tierErr) {
+        console.error("Loyalty tier reached email error:", tierErr);
+      }
+    }
+  } catch (tierCheckErr) {
+    console.error("Loyalty tier reached check error:", tierCheckErr);
   }
 }
 
 async function handleCompleted(ctx: NotificationContext): Promise<void> {
   const { supabase, booking, fullBooking, baseParams, emailEnabled } = ctx;
-  const reviewUrl = `${Deno.env.get("PUBLIC_APP_URL")}/review/${booking.id}`;
+  const reviewUrl = `${Deno.env.get("PUBLIC_APP_URL")}/booking/${booking.id}/review`;
 
   // Isolated so a failed send never blocks the loyalty points award below
   try {
@@ -261,7 +349,10 @@ async function handleCompleted(ctx: NotificationContext): Promise<void> {
     console.error("Review invite email error:", emailErr);
   }
 
-  await awardLoyaltyPoints(supabase, booking, fullBooking);
+  const award = await awardLoyaltyPoints(supabase, booking, fullBooking);
+  if (award) {
+    await checkLoyaltyTierReached(ctx, award);
+  }
 }
 
 Deno.serve(async (req) => {
