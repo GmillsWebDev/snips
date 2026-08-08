@@ -421,6 +421,24 @@ createFoo: async ({ request, locals }) => runCreateFoo(request, locals, false),
 ### Keep cyclomatic complexity low (JS-R1005)
 Functions with many branches (> ~15 decision points) are flagged as very-high risk. When an action handler grows complex, split it: one function for auth + validation + lookup, separate helpers for each logical path (e.g. `applySingleUpdate` / `applyFutureUpdate`). The dispatcher stays simple; each helper handles one case.
 
+### No explicit `any` (JS-0323)
+Define a proper `interface`/`type` instead of annotating with `any` — this applies in Edge Functions too, not just app code:
+
+```typescript
+// ✅ Correct
+interface BookingWebhookRecord {
+  id: string
+  status: string
+  customer_id: string
+}
+function handle(booking: BookingWebhookRecord) { ... }
+
+// ❌ Wrong — triggers JS-0323
+function handle(booking: any) { ... }
+```
+
+**Gotcha:** `// deno-lint-ignore no-explicit-any` does **not** suppress this. The automated PR checker is a separate linter (DeepSource) from Deno's own — a deno-lint pragma has no effect on it. Found in `on-booking-updated/index.ts`, which had six `any` usages each wrapped in a `deno-lint-ignore` comment that did nothing to stop the PR checker flagging them; fixed by replacing them with real interfaces (`BookingWebhookRecord`, `FullBooking`, `LoyaltyTier`) and a bare `SupabaseClient` (no `<any, any, any>` generic args).
+
 ---
 
 ## What NOT to Do
@@ -439,6 +457,7 @@ Functions with many branches (> ~15 decision points) are flagged as very-high ri
 - ❌ Do not call bare `redirect()` — always `return redirect(...)` (JS-0045)
 - ❌ Do not use `+` for string interpolation — always use template literals (JS-0246)
 - ❌ Do not mark shorthand action delegates `async` if the wrapper has no `await` (JS-0116)
+- ❌ Do not use `any` type annotations — define a proper interface/type instead. A `deno-lint-ignore no-explicit-any` comment does not suppress this in the PR checker (JS-0323)
 - ❌ Do not change `?.` accessors to `[0]?.` on Supabase join fields to fix TypeScript errors — this breaks many-to-one joins at runtime. Add `as unknown as T | null` casts instead (see "Supabase TypeScript Join Types" section)
 - ❌ Do not use `email_enabled` as a column name on `customer_notification_preferences` — the correct columns are `email_confirmations` and `email_reminders`
 
