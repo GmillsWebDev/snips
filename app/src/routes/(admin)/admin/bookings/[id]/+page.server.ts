@@ -514,7 +514,7 @@ async function setBookingStatus(
 
   const { data: booking, error: fetchErr } = await admin
     .from('bookings')
-    .select('id, status')
+    .select('id, status, shop_id, customer_id, loyalty_points_redeemed, loyalty_points_refunded')
     .eq('id', bookingId)
     .eq('shop_id', role.shop_id)
     .single()
@@ -530,5 +530,62 @@ async function setBookingStatus(
 
   if (updateErr) return fail(500, { error: 'Failed to update booking status. Please try again.' })
 
+  if (newStatus === 'rejected') {
+    await refundLoyaltyPointsOnRejection(admin, booking)
+  }
+
   return { success: true }
+}
+
+async function refundLoyaltyPointsOnRejection(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  booking: {
+    id: string
+    shop_id: string
+    customer_id: string
+    loyalty_points_redeemed: number | null
+    loyalty_points_refunded: boolean
+  },
+) {
+  if (!booking.loyalty_points_redeemed || booking.loyalty_points_redeemed <= 0) return
+  if (booking.loyalty_points_refunded) return
+
+  try {
+    const { data: customer, error: customerErr } = await admin
+      .from('customers')
+      .select('loyalty_points')
+      .eq('id', booking.customer_id)
+      .single()
+
+    if (customerErr || !customer) throw customerErr ?? new Error('Customer not found')
+
+    const { error: logErr } = await admin
+      .from('loyalty_points_log')
+      .insert({
+        customer_id: booking.customer_id,
+        shop_id: booking.shop_id,
+        booking_id: booking.id,
+        change: booking.loyalty_points_redeemed,
+        reason: 'manual_adjustment',
+        note: 'Points refunded — booking rejected by shop',
+      })
+
+    if (logErr) throw logErr
+
+    const { error: customerUpdateErr } = await admin
+      .from('customers')
+      .update({ loyalty_points: (customer.loyalty_points ?? 0) + booking.loyalty_points_redeemed })
+      .eq('id', booking.customer_id)
+
+    if (customerUpdateErr) throw customerUpdateErr
+
+    const { error: bookingUpdateErr } = await admin
+      .from('bookings')
+      .update({ loyalty_points_refunded: true })
+      .eq('id', booking.id)
+
+    if (bookingUpdateErr) throw bookingUpdateErr
+  } catch (err) {
+    console.error('Loyalty points refund on rejection failed:', err)
+  }
 }

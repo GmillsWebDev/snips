@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { enhance } from '$app/forms'
   import Badge from '$lib/components/ui/Badge.svelte'
   import type { PageData } from './$types'
 
   let { data }: { data: PageData } = $props()
+
+  let leavingWaitlistId = $state<string | null>(null)
 
   type Tab = 'upcoming' | 'past'
   let activeTab = $state<Tab>('upcoming')
@@ -79,7 +82,61 @@
       Past
     </button>
   </div>
+  {#if data.waitlistEntries.length > 0}
+    <div class="waitlist-card">
+      <h2 class="waitlist-card__title">Waitlist</h2>
 
+      <ul class="waitlist-list" role="list">
+        {#each data.waitlistEntries as entry (entry.id)}
+          <li class="waitlist-row">
+            <div class="waitlist-row__info">
+              <span class="waitlist-row__service">{entry.serviceName} &middot; {entry.shopName}</span>
+              <span class="waitlist-row__date">{entry.requestedDate}</span>
+              <div class="waitlist-row__status-line">
+                {#if entry.status === 'waiting'}
+                  <span class="waitlist-status waitlist-status--waiting">In queue</span>
+                  <span class="waitlist-row__detail">Position #{entry.position}</span>
+                {:else}
+                  <span class="waitlist-status waitlist-status--notified">Slot available!</span>
+                  {#if entry.expiresAt}
+                    <span class="waitlist-row__detail">Book by {entry.expiresAt}</span>
+                  {/if}
+                {/if}
+              </div>
+            </div>
+
+            <div class="waitlist-row__actions">
+              {#if entry.status === 'notified' && entry.shopSlug}
+                <a
+                  href="/book/{entry.shopSlug}?date={entry.requestedDateRaw}&service={entry.serviceId}"
+                  class="waitlist-row__book-now"
+                >
+                  Book now
+                </a>
+              {/if}
+
+              <form
+                method="POST"
+                action="?/leaveWaitlist"
+                use:enhance={() => {
+                  leavingWaitlistId = entry.id
+                  return async ({ update }) => {
+                    leavingWaitlistId = null
+                    await update()
+                  }
+                }}
+              >
+                <input type="hidden" name="entryId" value={entry.id} />
+                <button type="submit" class="waitlist-row__leave" disabled={leavingWaitlistId === entry.id}>
+                  {leavingWaitlistId === entry.id ? 'Leaving…' : 'Leave waitlist'}
+                </button>
+              </form>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
   {#if activeTab === 'upcoming'}
     {#if data.upcomingBookings.length === 0}
       <div class="empty">
@@ -524,5 +581,150 @@
 
   .points-log__change--redeemed {
     color: #d97706;
+  }
+
+  /* ── Waitlist card ─────────────────────────────────────────── */
+  .waitlist-card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-4) var(--space-6);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .waitlist-card__title {
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    color: var(--color-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .waitlist-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .waitlist-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--color-border);
+    flex-wrap: wrap;
+
+    &:last-child {
+      border-bottom: none;
+    }
+  }
+
+  .waitlist-row__info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .waitlist-row__service {
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .waitlist-row__date {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+
+  .waitlist-row__status-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: 2px;
+  }
+
+  .waitlist-status {
+    display: inline-block;
+    padding: 0 var(--space-2);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    border-radius: var(--radius-full);
+    line-height: 1.7;
+    white-space: nowrap;
+  }
+
+  .waitlist-status--waiting {
+    background: var(--color-pending-bg);
+    color: var(--color-pending-text);
+  }
+
+  .waitlist-status--notified {
+    background: var(--color-accepted-bg);
+    color: var(--color-accepted-text);
+  }
+
+  .waitlist-row__detail {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+
+  .waitlist-row__leave {
+    font-size: var(--font-size-xs);
+    font-family: var(--font-sans);
+    font-weight: 500;
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    transition: var(--transition);
+    white-space: nowrap;
+
+    &:hover:not(:disabled) {
+      color: var(--color-rejected-text);
+      border-color: currentColor;
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+
+  .waitlist-row__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-2);
+  }
+
+  .waitlist-row__book-now {
+    font-size: var(--font-size-xs);
+    font-family: var(--font-sans);
+    font-weight: 600;
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--color-primary);
+    border-radius: var(--radius-md);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    cursor: pointer;
+    transition: var(--transition);
+    white-space: nowrap;
+    text-decoration: none;
+    text-align: center;
+
+    &:hover {
+      background: var(--color-primary-hover);
+      border-color: var(--color-primary-hover);
+    }
   }
 </style>

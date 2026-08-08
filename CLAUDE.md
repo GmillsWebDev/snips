@@ -12,9 +12,12 @@ snips/
     src/
       lib/
         components/
-          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge)
+          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent)
           booking/            ← Booking flow specific components
-          admin/              ← Admin dashboard specific components
+          admin/              ← Admin dashboard specific components (ColourRow)
+          charts/             ← Reusable Chart.js chart components (LineChart, BarChart, RingChart)
+          landing/            ← Marketing / landing page components (Hero, Nav, Footer, Button)
+          layout/             ← App shell components (Nav — shared admin nav)
         server/               ← Server-only Supabase clients (never imported in browser code)
         utils/                ← Shared utility/helper functions
       routes/
@@ -468,18 +471,18 @@ Steps completed through build checklist:
 - [x] 7.4 24hr reminder cron (`send-reminders`) with deduplication via `notification_log`
 - [x] 7.5 Notification log recording; admin booking detail page shows notification history panel
 - [x] 8.1 Reviews display (public page + admin visibility toggle)
-- [x] 8.2 Loyalty points tracking — earn on `booking_completed`, admin manual adjust, reward tiers (CRUD in settings), redemption on admin booking detail + customer detail pages, customer dashboard points card with log; amber/green/red colour distinction in log
+- [x] 8.2 Loyalty points tracking — earn on `booking_completed`, admin manual adjust, reward tiers (CRUD in settings), redemption on admin booking detail + customer detail pages, customer dashboard points card with log; amber/green/red colour distinction in log. Refund policy: manual admin-triggered refund on cancellation, automatic refund on rejection (see "Loyalty Points Refund Policy" below)
 - [x] 8.3 Discount codes (CRUD + validation at booking)
-- [ ] 8.4 Analytics dashboard (bookings, revenue, no-shows, popular services)
-- [ ] 8.5 Weekly calendar view in admin
-- [ ] 8.6 CSV export of bookings
-- [ ] 8.7 Waitlist feature end-to-end
-- [ ] 8.8 Mobile-optimised colour picker for branding settings
-- [ ] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel
+- [x] 8.4 Analytics dashboard — `/admin/analytics`. Range selector (last 7/30/90 days, all time, custom date range). 10 stat cards (+ 2 loyalty when enabled). 5 Chart.js charts: bookings over time (line), revenue over time (line), popular services (horizontal bar), booking breakdown (ring), customer retention (ring). Chart components extracted to `$lib/components/charts/` (LineChart, BarChart, RingChart). Nav link added.
+- [x] 8.5 Weekly calendar view — `/admin/calendar`. Week-at-a-glance grid with prev/next navigation. Bookings positioned by start time using `px/min` scaling; colour-coded by status. Configurable column count (1/3/5/7 days). Shows `earliestStart`/`latestEnd` from availability rules.
+- [x] 8.6 CSV export of bookings — GET `/admin/bookings/export`. Accepts `status`, `from`, `to` query params matching current bookings filter state. 18-column CSV with London-timezone date formatting and proper cell escaping. Export CSV button sits at the right end of the bookings page filter bar.
+- [x] 8.7 Waitlist feature end-to-end — admin settings toggle + mode, customer join flow on the booking page, customer dashboard view (with "Book now" button), `notifyWaitlist` shared helper wired into `on-booking-updated` on cancel/reject, full `notified`↔`booked` status lifecycle, admin management page (`/admin/waitlist`), and the `expire-waitlist` daily cron. Also fixed a real, separate bug in `get-available-slots`' slot-finding algorithm found while testing this. See "Waitlist (Step 8.7)" below for full details, including the deployment, algorithm, and data gotchas hit along the way.
+- [x] 8.8 Mobile-optimised colour picker for branding settings — native `<input type="color">` replaced with Pickr (nano theme) in `ColourRow.svelte`. See "Colour Picker (Pickr)" below.
+- [x] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel — `loyaltyTierReached.ts` template, `/admin/settings` "Notifications" section (with SMS/WhatsApp `ComingSoon` placeholders and a status pill on the Loyalty Points panel), and the actual `on-booking-updated` tier-crossing check. Also fixed two bugs found along the way: `reviewInvite`'s dead `/review/{id}` link, and the never-wired `notification_log.brevo_message_id` (renamed to `resend_message_id` and now populated). See "Loyalty Tier–Reached Notification (Step 8.9)" and "Resend Message ID Tracking" below.
 - [ ] 9+ — Multi-barber expansion
 - [ ] 10+ — Payments (Stripe)
 
-Section 8 is in progress. Steps 8.1, 8.2, and 8.3 are complete. Next step is 8.4 Analytics dashboard.
+Section 8 is complete (8.1–8.9). Next up: 9+ (multi-barber expansion), plus a deferred admin "manual add to waitlist" enhancement raised but not scheduled.
 
 ---
 
@@ -492,6 +495,16 @@ Section 8 is in progress. Steps 8.1, 8.2, and 8.3 are complete. Next step is 8.4
 - `get-available-slots` Edge Function generates one slot block per shift row and merges them
 - Schedule page uses debounced auto-save (700ms) for time inputs with per-row spinner and saved/error feedback
 - Day on/off toggle warns admin if upcoming bookings exist on that day before proceeding
+
+### Date Picker — Mobile UX (Public Booking Flow)
+
+`$lib/components/booking/DatePicker.svelte`:
+
+- Desktop: pages through the booking window 7 days at a time via prev/next arrows (`stripDates`, `windowStart` state)
+- Mobile (≤640px, detected via `matchMedia` in an `$effect`, not CSS alone): arrows are hidden and the strip instead renders every date in the booking window (`allDates`, bounded by `booking_window_days`) as one continuously swipeable row — no paging, just scroll
+- Card width and edge padding are computed in JS from the container's measured `clientWidth` (via `ResizeObserver`), not CSS percentages, and exposed as `--mobile-card-w` / `--mobile-peek` custom properties — sized so exactly 4 full date cards are visible with a ~0.25-card-width peek of the next/previous date at each edge
+- Deliberately **no** `scroll-snap-type`/`scroll-snap-align` on mobile: snap forces the first card flush against the container edge on load (nothing precedes day one to peek at), which also swallows the trailing peek's padding and roughly doubles it. Free scroll keeps the peek ratio correct at rest, both at the start and end of the list
+- The existing `IntersectionObserver`-based lazy availability fetch (`use:observe`) works unchanged inside the scrollable strip — intersection correctly accounts for clipping by scroll ancestors even with a `null` root, so off-screen dates don't fetch until scrolled into view
 
 ### Shop Settings Schema
 
@@ -550,7 +563,7 @@ Used in the branding settings section to show live ratio, badge, and detail text
 
 ### Notification System (Resend / Step 7)
 
-**Email templates** — 7 files in `supabase/functions/_templates/`, each exporting `getSubject()` and a named HTML function:
+**Email templates** — 8 files in `supabase/functions/_templates/`, each exporting `getSubject()` and a named HTML function:
 
 | Template | Trigger |
 |---|---|
@@ -561,6 +574,7 @@ Used in the branding settings section to show live ratio, badge, and detail text
 | `bookingReminder` | Daily cron, 24hr before appointment |
 | `reviewInvite` | Status → `completed` |
 | `waitlistNotification` | Waitlist promotion |
+| `loyaltyTierReached` | Points balance crosses an active tier threshold on `booking_completed` (Step 8.9) |
 
 All templates use dark-themed inline HTML with brand colour params. No Tailwind, no external CSS.
 
@@ -576,11 +590,21 @@ All templates use dark-themed inline HTML with brand colour params. No Tailwind,
 - `email_reminders` — controls the 24hr reminder only
 - **NOT** `email_enabled` — that column does not exist
 
-**`notification_log` schema:** `id`, `booking_id`, `customer_id`, `type` (matches template name), `channel` (`'email'`), `status` (`'sent'`), `sent_at`
+**`notification_log` schema:** `id`, `booking_id` (nullable as of Step 8.7 — see below), `customer_id` (added Step 8.7), `type`, `channel`, `status`, `sent_at`, `resend_message_id` (renamed from the legacy `brevo_message_id` — see "Resend Message ID Tracking" below). Type constraint values: `'confirmation' | 'reminder' | 'accepted' | 'rejected' | 'cancelled' | 'waitlist' | 'review_invite' | 'loyalty_tier_reached'` — these are short names, **not** the camelCase template file names. `type = 'waitlist'` is logged against `customer_id` with `booking_id` left null, since a waitlist notification email goes out before any booking exists.
 
 **`send-reminders` cron:** Runs daily at 7am UTC. Queries bookings starting between 23–25hr from now. Deduplicates by checking `notification_log` for an existing `type = 'bookingReminder'` row for that booking. Respects `email_reminders` preference.
 
 **Admin booking detail:** Shows a "Notification history" panel listing all `notification_log` rows for the booking — type, channel, timestamp, status badge. Sits alongside the "Other bookings" panel on desktop; stacks on mobile.
+
+**Resend Message ID Tracking:** `notification_log.brevo_message_id` was a legacy column from before the Resend migration and had always been null — nothing ever wrote to it. Migration `20260727000002_notification_log_resend_message_id.sql` renamed it to `resend_message_id`. `sendEmail()` (`_shared/sendEmail.ts`) now returns `{ id: string }` from Resend's API response, and every call site that logs to `notification_log` (`on-booking-created`, `on-booking-updated`'s four handlers, `_shared/notifyWaitlist.ts`, `send-reminders`) captures that id and passes it through as `resend_message_id`. Owner-alert emails (new booking request, customer cancellation) are still not logged to `notification_log` at all, so they have no message id to capture — unchanged from before.
+
+### Loyalty Points Refund Policy
+
+Bookings track redemption via `loyalty_points_redeemed` and `loyalty_points_refunded` (added in `20260520000000_booking_loyalty_redemption.sql`). Two distinct paths, both in `src/routes/(admin)/admin/bookings/[id]/+page.server.ts`:
+
+- **Cancellation → manual.** The admin booking detail page shows an amber warning banner ("This booking was cancelled after a loyalty reward was redeemed…") plus a "Refund N points to customer" button whenever `status === 'cancelled'`, `loyalty_points_redeemed > 0`, and not already refunded. The `?/refundLoyaltyPoints` action re-validates all three conditions server-side before logging the refund. Once refunded, the banner and button are replaced by a single green confirmation line. Manual because cancellation can be customer- or shop-initiated and sometimes follows a conversation about responsibility — the admin should decide.
+- **Rejection → automatic.** `setBookingStatus` (shared by accept/reject/complete/noshow) now fetches the loyalty redemption fields alongside `status`, and after a successful transition to `rejected` calls `refundLoyaltyPointsOnRejection`, which mirrors the manual refund's insert/update logic (`loyalty_points_log` entry with `reason: 'manual_adjustment'`, note `'Points refunded — booking rejected by shop'`; balance bump; `loyalty_points_refunded = true`). Wrapped in try/catch — a refund failure is logged to console but never fails the rejection response. Automatic because rejection is entirely the shop's call, made before any appointment happened — there's no ambiguity about whether a refund is owed.
+- The `on-booking-updated` edge function's `rejected` case only sends the notification email — it has no loyalty logic, so there's no double-refund risk between the edge function and the server action.
 
 ### Supabase TypeScript Join Types — Critical Pattern
 
@@ -621,6 +645,162 @@ data.customers[0]?.first_name   // runtime: customers IS an object, not an array
 ```
 
 The runtime breakdown only shows up visually (fields render as blank/undefined), not as a thrown error, making it easy to miss in testing.
+
+### Analytics Dashboard (Step 8.4)
+
+- Route: `/admin/analytics` — server load uses `parent()` to get `role.shop_id`; no separate auth check needed
+- Date range resolved in `resolveRange()` — returns `{ rangeStart, rangeEnd, activeRange }`. Falls back to last-30 when custom params are invalid
+- London-timezone helpers: `todayInLondon()` (en-CA format), `londonOffset(dateStr)` (probes `shortOffset` part), `londonDateBound(dateStr, endOfDay)`, `shiftLondonDate(dateStr, days)`
+- Four parallel queries via `Promise.all`: bookings (with service/customer joins), prior-period bookings (for retention), shop_preferences (loyalty_enabled flag), loyalty_points_log (conditional)
+- JS-side aggregation only — no SQL RPCs. `Map`-based grouping for service popularity and daily buckets. Non-null assertion banned (JS-0339): use get-then-set pattern on Maps
+- Returns: `{ range, from, to, summary, revenue, popularServices, bookingsOverTime, retention, loyalty, loyaltyEnabled }`
+
+**Chart components** (`$lib/components/charts/`):
+
+| Component | Chart type | Key props |
+|---|---|---|
+| `LineChart.svelte` | `line` | `title`, `labels`, `datasets: LineDataset[]`, `yTickPrefix`, `showLegend`, `empty`, `height` |
+| `BarChart.svelte` | horizontal `bar` | `title`, `labels`, `values`, `barColor`, `empty`, `height` |
+| `RingChart.svelte` | `doughnut` | `title`, `segments: RingSegment[]`, `showTotal`, `empty`, `height` |
+
+- Chart.js is dynamically imported inside `afterNavigate` to avoid SSR errors — never import at the top level
+- `resolveColor(color)` helper in each component resolves `'var(--css-prop)'` strings via `getComputedStyle` at chart-init time so CSS variables work inside Canvas
+- `chart?.destroy()` is always called before re-initialising to prevent memory leaks on range changes
+- `afterNavigate` fires after DOM updates, so canvas refs and reactive props are already current when `initChart()` runs
+- The `--chart-h` CSS custom property sets height; mobile breakpoint clamps to `min(220px, var(--chart-h))`
+
+### CSV Export (Step 8.6)
+
+- Route: `GET /admin/bookings/export` — `+server.ts` at `src/routes/(admin)/admin/bookings/export/`
+- Auth: `event.locals.safeGetSession()` → `getRole(locals.supabase, user.id)` → 403 if not owner
+- Accepts query params: `status` (any valid BookingStatus, or omit for all), `from` (YYYY-MM-DD), `to` (YYYY-MM-DD)
+- 18 columns: ID, Date, Start Time, End Time, First Name, Last Name, Email, Phone, Service, Service Price, Barber, Status, Discount Code, Discount Amount, Loyalty Discount, Final Price, Notes, Created At
+- All datetimes formatted to Europe/London via `Intl.DateTimeFormat`; prices formatted as `£X.XX`
+- CSV escaping: cells containing `,`, `"`, `\n`, or `\r` are wrapped in `"…"`; interior `"` doubled
+- Response headers: `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="bookings-YYYY-MM-DD.csv"`
+- Export CSV button on bookings page is an `<a download>` in the filter controls bar. `exportHref` is a `$derived.by` that mirrors current filter state — maps `filters.date` to both `from` and `to` for single-day exports
+
+### Waitlist (Step 8.7)
+
+**Schema** (`20260521000000_waitlist.sql`, `20260521000001_waitlist_partial_unique.sql`, `20260521000002_notification_log_waitlist.sql`):
+- `shop_preferences.waitlist_enabled` (boolean) + `waitlist_mode` (`'fifo' | 'broadcast'`, default `'fifo'`)
+- `waitlist_entries`: `shop_id`, `customer_id`, `service_id`, `requested_date`, `position` (queue order), `status` (`'waiting' | 'notified' | 'booked' | 'expired' | 'closed'`), `notified_at`, `expires_at`, `created_at`
+- Uniqueness is a **partial** unique index on `(shop_id, customer_id, service_id, requested_date) WHERE status IN ('waiting', 'notified')`, not a table-wide constraint — a table-wide unique would permanently block a customer from rejoining the waitlist after leaving (`closed`) or expiring (`expired`)
+- `notification_log.booking_id` is now nullable and a `customer_id` column was added, since a waitlist notification email fires before any booking exists to attach it to
+- An original `waitlist` table (different shape — `preferred_date`, `notified_at`, no `position`/`status`) predates this work and still exists in the DB, unused by any current code — left in place rather than dropped
+
+**Admin settings** (`/admin/settings`, `?/updateWaitlist` action): toggle + FIFO/broadcast segmented control, mirrors the loyalty section's toggle pattern. **Gotcha already hit and fixed:** the mode radios are `disabled` while the toggle is off, and disabled `<input>`s are omitted from `FormData` — so unchecking the toggle used to submit an empty `waitlistMode` and fail validation, silently blocking the save. Fixed by only requiring a valid mode when `waitlistEnabled` is true, defaulting to `'fifo'` otherwise.
+
+**Booking flow join** (`(public)/book/[slug]/`):
+- Load fetches `waitlist_enabled` and, for logged-in customers, their active (`waiting`/`notified`) `waitlist_entries` for the shop
+- `?/joinWaitlist` action validates auth, `waitlist_enabled`, service/shop match, future date, and duplicate entries (pre-check + `23505` catch), resolving-or-creating the customer via `resolveCustomer`
+- `DatePicker.svelte` shows a waitlist card when a selected date has zero slots, branching on: not logged in (sign-in link reusing the existing `handleLoginRedirect` → `/login?redirectTo=...` flow), already on the waitlist, just joined this session, or the join button. Uses the `fetch('?/joinWaitlist', { headers: { 'x-sveltekit-action': 'true' } })` pattern rather than `use:enhance`, since this is a client-only sub-step with no real navigation — updates local `$state` directly instead of `invalidateAll()`
+- **Gotcha already hit and fixed:** date cards prefetch availability in the background (`IntersectionObserver`) and previously used `status === 'unavailable'` to both grey out *and* `disable` the card, and to short-circuit `selectDate()`/`pickFromMonth()`. This made a fully-booked date's "no availability" message — and the waitlist card inside it — permanently unreachable, since the button that would reveal them was disabled the instant the prefetch resolved to zero slots. Fixed so only genuinely out-of-range dates (past, or beyond the booking window) are actually unselectable; a zero-slot date keeps its muted styling but stays clickable.
+
+**Customer dashboard** (`(customer)/dashboard/`): "Waitlist" card below the loyalty points card, shown only when active entries exist. Each row shows service/shop, formatted date (`"Mon 26 May 2026"`), and status — `waiting` → "In queue" + position; `notified` → "Slot available!" + "Book by {expires_at}". `?/leaveWaitlist` action sets `status = 'closed'`, `expires_at = now()`, ownership-checked the same way as the existing booking `cancel` action.
+
+**`_shared/notifyWaitlist.ts`** — called from `on-booking-updated` on transition to `cancelled` or `rejected` (wrapped in try/catch so a failure never blocks the status update itself). Takes `{ supabaseAdmin, shopId, cancelledDate }` — no `serviceId` param; matching is cross-service (see below):
+1. Bails early if `waitlist_enabled` is false, or no `status = 'waiting'` entries exist for that shop/date (any service)
+2. Fetches **every** waiting entry for the shop+date regardless of service, ordered by `position` — a freed slot's duration may suit a shorter service than the one that just cancelled (e.g. a 45min booking rejection can free room for a 15min waitlister even though their `service_id` differs from the cancelled booking's)
+3. Per-service availability is checked lazily via a live HTTP call to `get-available-slots` (snake_case `barber_id`/`service_id`/`date` body, service-role key as bearer token), cached in a `Map<serviceId, boolean>` so entries sharing a service don't repeat the call — a shop can have other bookings on the same date, so a single cancellation doesn't guarantee anything actually opened up
+4. FIFO: walks the queue in `position` order and notifies the **first entry whose own service actually has an open slot**, then stops — entries ahead of it that don't fit (e.g. two 45min requests when only 30min opened up) are skipped over and stay `waiting` for a later opening. Broadcast: notifies every entry whose service fits, each iteration wrapped in its own try/catch so one bad send doesn't stop the rest
+5. Marks notified entries `status = 'notified'`, `expires_at = now() + 24h`, and logs to `notification_log` with `type: 'waitlist'` and `customer_id` (not `booking_id`)
+6. Entire function body wrapped in try/catch, logs to console, never throws
+
+**Legacy `notify-waitlist` function**: an early pre-Resend stub (imports `_shared/brevo.ts`, queries the old `waitlist` table) that predates the real implementation. Left deployed as-is rather than resurrected or deleted — the real logic lives in `_shared/notifyWaitlist.ts` and is called directly from `on-booking-updated`, so this function is dead code, not a live risk.
+
+**Deployment lesson learned this session:** `get-available-slots` was found deployed from **2026-04-18** — about a month stale, predating both the split-shift refactor (2026-05-04) and the `shop_preferences` buffer_minutes migration (2026-05-09) it depends on, so the live function was silently running pre-refactor logic against a schema mismatch and never blocking out fully-booked days. There's no CI step that redeploys edge functions on merge — check `npx supabase functions list` (`updated_at`) against `git log` on the function's `index.ts` if a deployed function's behaviour doesn't match its source. `expire-pending` and `notify-waitlist` were also found stale (deployed 2026-04-10, never redeployed) during the same audit — flagged, not yet addressed.
+
+**Same lesson recurred one session later:** commit `935833c` added the entire `notifyWaitlist` call into `on-booking-updated/index.ts` and created `_shared/notifyWaitlist.ts`, but `on-booking-updated` had last been deployed ~10 minutes *before* that commit landed — so production kept running the pre-waitlist version (reject/cancel emails only, no waitlist logic at all) until it was manually redeployed the next session. Symptom was silent: no error anywhere, `waitlist_entries.status` just never left `'waiting'` and the customer dashboard had nothing new to show. **Always redeploy the specific edge function after any commit that touches its `index.ts` or anything it imports from `_shared/`/`_templates/`** — don't assume a deploy earlier in the session covered code written later in the same session.
+
+**Seed data:** `supabase/seed_july22_waitlist_test.sql` (+ `_undo.sql`) fully books out 22 July 2026 for testing. **Gotcha:** fixed-UUID seed scripts (following `seed.sql`'s convention) only work if the target environment was itself bootstrapped by `seed.sql` — a shop set up through real signup has its own generated barber/chair IDs, and a seed script written against the wrong ones fails silently (valid inserts, just against an unrelated barber) rather than erroring. Check the live `barbers`/`chairs` row IDs before reusing a fixed-UUID seed script in a different environment.
+
+`20260521000002_notification_log_waitlist.sql` (`booking_id` nullable + `customer_id` added) is confirmed applied to the remote DB — run via the Dashboard SQL Editor as a workaround after `supabase db push` failed with a DB-password/connection-pooler error (502) unrelated to this session's changes (a stale/missing cached DB password from `supabase link`, separate from the CLI access token `functions deploy` uses successfully — worth re-linking before the next `db push`).
+
+**End-to-end retest (later session):** the "webhook missing" conclusion above was wrong. Re-checked directly via `supabase db query --linked` (Management API, no Docker needed) against `pg_trigger`/`net._http_response`: the `bookings` UPDATE trigger existed, was enabled, and pointed at the right function the whole time. The actual cause of the earlier silence was `on-booking-updated`'s own early-exit (`if (booking.status === oldBooking.status) return { skipped: true }`) — most of that session's test writes happened to not change `status`, which looked identical to "the webhook never fired" from the outside. Once a genuine `pending → rejected` transition was tested, the webhook fired correctly (`{"success":true}`) — but the waitlist customer still wasn't notified, which led to the real bug below.
+
+**Real bug found in `get-available-slots`, not the waitlist code:** `notifyWaitlist`'s live availability check kept coming back empty even for a freshly-freed slot. Root cause was in `get-available-slots`' slot-grid loop — it advanced the cursor by a fixed `slotDuration` (service length + buffer) from the shift's opening time every iteration, regardless of what it found. Real bookings on a given day commonly mix durations (this shop's data mixes 45/15/30/30-min services back to back), so a grid anchored to a fixed step can walk straight past a genuine gap without ever landing a candidate inside it — even for a completely different service than the one that just freed up. Fixed by having the loop jump the cursor to the end of the *latest* conflicting booking/block when it hits one, instead of a fixed step. This is a pre-existing bug in core booking availability, not something the waitlist work introduced — any customer trying to book that same slot through the normal public flow would have hit "no availability" too. Verified live: a sparse day's slot grid was unchanged (no regression), and a specific freed gap on a busy day was newly detected, with the waitlist customer notified end-to-end (email sent, `waitlist_entries.status` → `notified`, `notification_log` row written).
+
+**Full status lifecycle now wired** (`waiting` → `notified` → `booked` → `booked` confirmed or reverted to `notified`):
+- Booking confirmation (`(public)/book/[slug]/+page.server.ts`, `confirm` action) flips a matching `notified` entry to `booked` right after a successful insert — matches on customer + shop + service + the booking's own date (computed in Europe/London), wrapped in try/catch so a waitlist-update failure never blocks the booking itself.
+- `on-booking-updated`'s `accepted` case then confirms it, matching `status IN ('notified', 'booked')` so it's correct whether the entry was already `booked` via the flow above or still `notified` via some other booking path.
+- Its `rejected` case reverts a `booked` entry back to `notified` (before the existing `notifyWaitlist` re-scan) so the customer keeps their queue position and sees "Slot available!" again, rather than silently losing it.
+- The `expire-waitlist` daily cron (below) handles the rest: expiring overdue `notified` entries, trying to advance the FIFO queue behind them, and expiring anything left for a date that's already passed.
+
+**"Book now" button** (customer dashboard, `(customer)/dashboard/`): shown on the waitlist card only when `status === 'notified'`, linking to `/book/{entry.shopSlug}?date={entry.requestedDateRaw}&service={entry.serviceId}` — all three values read from that specific entry's own row (`shops(slug)` joined into the load query), never a hardcoded shop. Matches the same `?date=&service=` query-string convention `_shared/notifyWaitlist.ts` already builds into its email link. **Known gap:** the public booking page doesn't currently read `?date=`/`?service=` from the URL at all, so the link correctly lands the customer on the right shop's page but doesn't pre-select anything yet — pre-fill support is separate, not-yet-built work.
+
+**Admin waitlist management page** (`/admin/waitlist`, nav link added to `$lib/components/layout/Nav.svelte` after "Bookings"):
+- Load groups entries by `requested_date` then `service_name` (computed client-side from the flat `entries` array the server returns).
+- Two tabs, server-driven via `?tab=upcoming|past` (not client-side toggling, since this is shop-wide data that could grow large) — "Upcoming" (`requested_date >= today`, no ceiling, the default) and "Past" (the original 7-day floor through yesterday).
+- A date-range filter (`?from=`/`?to=`, plain GET form) only renders when the active tab's grouped results exceed 3 distinct dates, or a custom range is already applied (kept visible so it stays reachable to loosen again, not just to narrow).
+- `?/closeEntry` action validates the entry belongs to the caller's shop before setting `status = 'closed'`, `expires_at = now()`.
+- Status badges use local page styling (not the shared `Badge.svelte`, which is typed for booking statuses specifically): `waiting`/`closed` → muted, `notified` → amber (+ "Expires HH:MM DD MMM"), `booked` → green, `expired` → red.
+
+**`expire-waitlist` edge function** (`supabase/functions/expire-waitlist/index.ts`) — daily cron, four steps each independently wrapped in try/catch so one failing never blocks the others:
+1. `UPDATE waitlist_entries SET status = 'expired' WHERE status = 'notified' AND expires_at < now()`, returning the affected rows.
+2. For each unique `(shop_id, service_id, requested_date)` combination among those rows: skip if the shop isn't in `fifo` mode (broadcast already notified everyone who fit when the slot opened — there's no single "next in line" to advance), skip if the date has already passed, find the next `waiting` entry for that shop/service/date, confirm a slot is actually free via a live `get-available-slots` call (fetching the shop's active barber first), and if all of that holds, call `notifyWaitlist({ supabaseAdmin, shopId, cancelledDate })` — no `serviceId`, matching its real signature (see below) — and count it as advanced.
+3. `UPDATE waitlist_entries SET status = 'expired' WHERE status IN ('waiting', 'notified') AND requested_date < CURRENT_DATE`.
+4. Returns `{ expired, advanced, pastDatesExpired }`.
+
+Scheduled via `pg_cron` + `pg_net.http_post` (`cron.schedule('expire-waitlist', '0 8 * * *', ...)` in `supabase/migrations/20260726000000_expire_waitlist_cron.sql`), matching how `send-reminders`/`expire-pending` are actually scheduled in this project — **not** via a `schedule` key in `supabase/config.toml`, which isn't wired to anything here despite being a real Supabase CLI feature. Applied directly via `supabase db query --linked` (bypassing the `db push` connection-pooler issue documented elsewhere in this file) rather than only living in the migration file — see "Migration Ledger Drift" below for why that matters.
+
+**Domain rename:** `snips.netlify.app` → `jottem.netlify.app` for testing ahead of the eventual production domain. Updated the hardcoded `SITE_URL` fallback in `_shared/notifyWaitlist.ts` and the `PUBLIC_APP_URL` Supabase secret (used by `on-booking-updated`'s review-invite link and the legacy `notify-waitlist` stub's booking link). `PUBLIC_APP_URL` is write-only via the CLI — its prior value couldn't be read back to confirm before overwriting.
+
+---
+
+### Colour Picker (Pickr)
+
+`ColourRow.svelte` (`$lib/components/admin/`) replaced its native `<input type="color">` swatch with [Pickr](https://github.com/simonwep/pickr) (nano theme). The `pickerValue`/`hexValue` `$bindable` props and their consumers (contrast checker, live preview, form submission in `settings/+page.svelte`) are unchanged — only the swatch's own markup/wiring inside `ColourRow.svelte` changed.
+
+- **Dynamically imported inside `onMount`**, not a top-level import — same reason Chart.js is dynamically imported in the chart components (see "Analytics Dashboard" below): Pickr touches the DOM at load time and would break SvelteKit's SSR pass otherwise.
+- `defaultRepresentation: 'HEXA'` and `components.interaction: { hex: true, rgba: false, hsla: false, hsva: false, cmyk: false, ... }` keep it hex-only, matching this app's hex-only colour storage. (Pickr's actual option is `defaultRepresentation`, not `format` — and only accepts `'HEXA'`, not `'HEX'` — worth double-checking the installed package's own `.d.ts` rather than trusting a half-remembered API shape.)
+- `pickr.setColor(str, silent)` only updates the popup's *internal* state — `pickr.applyColor(silent)` is the separate call that actually repaints the visible trigger button (same as clicking Save). Both are called together whenever `pickerValue` changes from outside the picker itself (manual hex entry, or an external reset).
+- **Gotcha #1 — a Svelte 5 `$effect` that returns early before reading its dependency never re-runs.** The sync effect above originally checked `if (!pickr) return` *before* reading `pickerValue`. On the very first run `pickr` is still `undefined` (the dynamic import hasn't resolved), so the effect returned without ever reading `pickerValue` — Svelte's dependency tracker registered *no* dependencies for that run, and the effect silently never fired again for the rest of the component's life. Fixed by reading `pickerValue` unconditionally first, and making `pickr` itself `$state` so the effect also re-fires once Pickr becomes available. **General rule:** any early return in an `$effect` body before a reactive read means that value isn't tracked for that run — if the *first* run takes that branch, the effect can end up permanently inert.
+- **Gotcha #2 — 3-digit hex shorthand matched mid-keystroke and hijacked 6-digit typing.** The hex text input's regex accepted *either* a complete 6-digit hex *or* a 3-digit shorthand, checked on every keystroke (this predates Pickr — the original native-input version had the identical regex, it just never surfaced because native `<input type="color">` silently rejects malformed values). Typing `ff0000` passes through `ff0` at the 3rd character — itself valid 3-digit shorthand — so it got live-applied and Pickr expanded it to `#ffff00` (each digit doubled), hijacking the rest of the input; backspacing reproduced the same thing in reverse. Fixed: `handleHexInput` (on `oninput`) only live-applies a complete 6-digit value; a new `handleHexBlur` (on `onblur`) accepts a deliberately-finished 3-digit shorthand once the user stops typing, instead of mid-keystroke.
+- Both bugs were found by actually driving the component in a browser via a throwaway Playwright script (cleaned up afterward) — not by review alone. The first verification pass used `page.fill()` (sets the whole value in one shot) and missed gotcha #2 entirely; switching to `page.locator(...).pressSequentially()` to simulate real keystrokes reproduced it immediately.
+- `:global(.pcr-button)`/`:global(.pcr-app)` overrides are necessary (not just convenient) since Pickr portals its popup to `<body>`, outside this component's own DOM — Svelte's scoped styles can't reach it. Overrides use this app's own CSS variables (`--color-surface`, `--color-border`, etc.), not hardcoded colours — this app is actually **light**-themed by default (`--color-bg: #fafafa` in `app.css`), so a hardcoded dark override would have looked visibly wrong.
+
+---
+
+### Loyalty Tier–Reached Notification (Step 8.9)
+
+Built in three separate passes in the same session: the email template, the admin settings UI, then the actual edge-function logic that triggers it. All three needed their own migrations/fixes along the way — see "Notes & Decisions Log" in the plan doc for the full narrative.
+
+**`loyaltyTierReached.ts`** (`supabase/functions/_templates/`) — follows the same dark-theme structure as every other template (`#0f0f0f` body, `#1a1a1a` card, same font stack), but its param shape diverges from the booking-based templates: `shopName`, `customerName`, `tierName`, `rewardDescription`, `currentPoints`, `colorPrimary`, `colorOnPrimary`, `bookingUrl` — no `serviceName`/`appointmentDate`, since a tier crossing has no associated appointment. `getSubject({ tierName })` also diverges from the `{ shopName }` shape every other template's `getSubject` uses. The reward card uses `colorPrimary` at 10% opacity as its background and full `colorPrimary` as its border — done via a small local `hexToRgba(hex, alpha)` helper (expands 3-digit shorthand, parses to `rgba(r,g,b,a)`) rather than CSS `color-mix()`, since email client support for `color-mix()` is unreliable.
+
+**Admin settings — Notifications section** (`/admin/settings`): a new section between Waitlist and Display Settings, structured as the future home for SMS/WhatsApp toggles from the start (both rendered as muted headings + `ComingSoon` badges, no inputs) so it won't need restructuring when those channels are built. `?/updateNotifications` action follows the exact same checkbox-parsing pattern as `?/updateWaitlist` (`formData.get('notifyLoyaltyTierReached') === 'on'`), writing to the new `shop_preferences.notify_loyalty_tier_reached` column.
+
+- **The toggle stays visible when loyalty is off, just disabled/muted** — not hidden, which was the first version. Uses the same `setting-row--muted` (opacity + `pointer-events: none`) pattern already used for the loyalty points-per-booking/pence inputs, with the toggle `<button>` itself also getting a real `disabled` attribute. The label's description swaps to "Enable the loyalty scheme to configure loyalty notifications." in that state.
+- **Status pill on the Loyalty Points panel:** since `notify_loyalty_tier_reached` defaults to `true`, a shop owner enabling loyalty for the first time gets tier emails on by default without necessarily noticing. Discussed three options (status pill / warning banner / nothing) before building — see the plan doc's Notes & Decisions Log for the full pros/cons. Landed on a small pill next to the "Loyalty Points" header reading "Tier emails: On" (amber, `--color-pending-bg`/`-text`) or "Tier emails: Off" (muted grey), wrapped in `<a href="#notifications">` to jump straight to the real control. It's a pure readout of the same `notifyLoyaltyTierReached` state already driving the Notifications toggle — no second control, so nothing can fall out of sync. Only rendered when the loyalty scheme itself is enabled (a tier-email status is meaningless with loyalty off).
+
+**`on-booking-updated` wiring** (`handleCompleted` → `awardLoyaltyPoints` → `checkLoyaltyTierReached`):
+
+1. `awardLoyaltyPoints` now returns `{ pointsAwarded, oldBalance, newBalance } | null` instead of `void`, so the balances either side of the award are available to the tier check. Returns `null` whenever no points were actually awarded (loyalty disabled, or the computed points came out ≤ 0) — the caller skips the tier check entirely in that case.
+2. `checkLoyaltyTierReached(ctx, award)` — early-returns if `pointsAwarded === 0`, if the customer has opted out via `email_confirmations` (`ctx.emailEnabled` — not in the original spec for this step, but added since every other email in this file already respects it), or if `shop_preferences.notify_loyalty_tier_reached` is off. Otherwise fetches all active `loyalty_reward_tiers` for the shop ordered by `points_required ASC`, filters to `tier.points_required > oldBalance && tier.points_required <= newBalance` (tiers newly crossed by *this* award specifically), and — if any — fetches the shop's `slug` to build `bookingUrl = ${SITE_URL}/book/${slug}` (same `SITE_URL` env fallback pattern as `_shared/notifyWaitlist.ts`).
+3. One email + one `notification_log` row (`type: 'loyalty_tier_reached'`) per newly-crossed tier, each send wrapped in its own try/catch (one tier's failure doesn't block the others), the whole function wrapped in an outer try/catch (never affects the points award, which has already committed by the time this runs).
+4. **Dedup is implicit, not `notification_log`-based** — because the crossed-tier filter compares this specific award's `oldBalance`/`newBalance`, a tier already passed on an earlier booking can never re-fire on a later one (its `points_required` is no longer `> oldBalance`). No extra lookup query needed, unlike what the plan doc originally sketched.
+5. `notification_log.type`'s CHECK constraint didn't include `'loyalty_tier_reached'` — it's not one of the original allowed values. Migration `20260727000001_notification_log_loyalty_tier_reached.sql` widened it (drop + recreate `notification_log_type_check`).
+6. `shop_preferences.notify_loyalty_tier_reached` itself needed its own migration too (`20260727000000_notify_loyalty_tier_reached.sql`) — the plan doc already described the column as if it existed, but no migration had ever actually added it. Caught before the settings page shipped (the load query would have 500'd), not after.
+
+**Bugs found and fixed while working in this area (not part of the original 8.9 spec, but caught along the way):**
+
+- **`reviewInvite`'s CTA linked to a dead route.** `handleCompleted` built `reviewUrl` as `${PUBLIC_APP_URL}/review/${booking.id}` — there has never been a route at `/review/[id]`; the real review form lives at `(customer)/booking/[id]/review/` (correctly documented in the plan doc's own route tree the whole time). Every "Leave a review" email sent before this fix linked to a 404. Fixed to `${PUBLIC_APP_URL}/booking/${booking.id}/review` and redeployed.
+- **`notification_log.brevo_message_id` renamed to `resend_message_id` and actually wired up.** The column predates the Resend migration and had always been null — confirmed via grep that nothing in the codebase read or wrote it before touching it. Migration `20260727000002_notification_log_resend_message_id.sql` renamed it (safe: nothing reads the column, so no call sites break). `sendEmail()` (`_shared/sendEmail.ts`) now returns `{ id: string }` from Resend's API response instead of discarding it (`Promise<unknown>` → `Promise<{ id: string }>`). Every call site that logs to `notification_log` now captures that id — `on-booking-created` (confirmation), `on-booking-updated` (accepted/rejected/cancelled/review-invite/loyalty-tier-reached — 5 sites), `_shared/notifyWaitlist.ts`, `send-reminders`. Owner-alert emails (new booking request, customer cancellation alert) were never logged to `notification_log` in the first place, so there's nothing to capture there — unchanged.
+- Redeployed after each fix: `on-booking-updated` (tier logic, review link fix), then `on-booking-created`/`send-reminders`/`expire-waitlist` for the message-id rename — `expire-waitlist` needed redeploying too even though its own `index.ts` wasn't touched, because it imports `_shared/notifyWaitlist.ts`, which was.
+
+---
+
+### Edge Function & Migration Deployment Hygiene
+
+This project has **no CI** for Supabase — confirmed no `.github/` directory exists at all. Netlify auto-deploys the frontend on every push, but edge function deploys (`supabase functions deploy <name>`) and migration pushes (`supabase db push`) are both manual steps, easy to forget after a merge. Every staleness incident found across sessions traces back to this: fix committed → PR merges → nobody runs the deploy/push command.
+
+**Cron jobs are `pg_cron`, not `config.toml`.** `send-reminders`, `expire-pending`, and `expire-waitlist` are all scheduled as `pg_cron` jobs calling `net.http_post` directly (visible via `select * from cron.job;`), registered through a migration's raw SQL — **not** via a `[functions.x] schedule = "..."` entry in `supabase/config.toml`. That field is a real Supabase CLI feature but isn't wired to anything in this project; adding one for a new cron function would silently do nothing. Follow the existing `cron.schedule(...)` migration pattern instead (see `20260726000000_expire_waitlist_cron.sql`).
+
+**How to check for a stale deploy:** compare `npx supabase functions list` (`updated_at`, epoch ms) against `git log -1 --format=%ad -- supabase/functions/<name>/index.ts` (and anything it imports from `_shared/`/`_templates/`) — if the last commit postdates the last deploy, the live function doesn't match current source. Found this way, twice now: `get-available-slots` (a month stale, predating a schema migration it depended on) and, in a later session, `send-reminders`/`on-booking-created` — both deployed with a query against `customer_notification_preferences.email_enabled`, a column that has never existed (see "What NOT to Do"). The real columns (`email_reminders`/`email_confirmations`) were fixed in git back in May, but neither function had been redeployed since — so in production, the failed query silently returned no data, and both functions defaulted to "send anyway," ignoring customers' actual opt-out preference the whole time. Confirmed `email_enabled` doesn't appear anywhere in current source, then redeployed both.
+
+**Migration ledger can drift from reality.** `supabase migration list --linked` showed three local migrations with no matching remote entry (the waitlist partial-unique-index migration, the notification_log waitlist-columns migration, and the `expire-waitlist` cron migration) even though all three were genuinely already live — each had been applied via a `db query --linked`/Dashboard SQL Editor workaround after `db push` failed on a stale cached DB password, which never updates the migration tracking table the way `db push` itself would. Fixed via `supabase migration repair --status applied <version> --linked` for all three, without re-running any SQL. Left unfixed, a future `db push` would try to reapply migrations whose changes already exist. The underlying cause (stale cached DB password from `supabase link`) is still unresolved — re-running `supabase link` should refresh it so `db push` works normally again, rather than continuing to route around it with manual application + ledger repair.
+
+**Recommended fix, not yet built:** a GitHub Actions workflow that redeploys all edge functions on merge to `main`. Deploys are cheap and idempotent, so redeploying unchanged functions isn't a real cost, and it removes the "which functions did this PR touch" judgment call entirely.
 
 ---
 

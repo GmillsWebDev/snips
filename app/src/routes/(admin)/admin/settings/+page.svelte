@@ -36,6 +36,13 @@
   let addTierSubmitting = $state(false)
   let tierSubmitting = $state<Record<string, boolean>>({})
 
+  let waitlistEnabled = $state(data.preferences.waitlist_enabled)
+  let waitlistMode = $state(data.preferences.waitlist_mode)
+  let waitlistSubmitting = $state(false)
+
+  let notifyLoyaltyTierReached = $state(data.preferences.notify_loyalty_tier_reached)
+  let notificationsSubmitting = $state(false)
+
   let ratioPrimary   = $derived(getContrastRatio(pickerPrimary, pickerOnPrimary))
   let ratioSecondary = $derived(getContrastRatio(pickerSecondary, pickerOnSecondary))
   let contrastPrimary   = $derived(getContrastRating(ratioPrimary))
@@ -68,6 +75,15 @@
     loyaltyEnabled = data.preferences.loyalty_enabled
     perBookingValue = data.preferences.loyalty_points_per_booking ?? 0
     perPenceValue = data.preferences.loyalty_points_per_pence ?? 0
+  })
+
+  $effect(() => {
+    waitlistEnabled = data.preferences.waitlist_enabled
+    waitlistMode = data.preferences.waitlist_mode
+  })
+
+  $effect(() => {
+    notifyLoyaltyTierReached = data.preferences.notify_loyalty_tier_reached
   })
 </script>
 
@@ -200,7 +216,19 @@
 
   <!-- ── Loyalty Points ───────────────────────────────── -->
   <section class="settings-section">
-    <h2 class="settings-section__title">Loyalty Points</h2>
+    <div class="settings-section__header-row">
+      <h2 class="settings-section__title">Loyalty Points</h2>
+      {#if loyaltyEnabled}
+        <a
+          href="#notifications"
+          class="status-pill"
+          class:status-pill--on={notifyLoyaltyTierReached}
+          title="Manage in Notifications"
+        >
+          Tier emails: {notifyLoyaltyTierReached ? 'On' : 'Off'}
+        </a>
+      {/if}
+    </div>
     <p class="settings-section__subdesc">Reward customers with points when bookings are completed.</p>
 
     <form
@@ -271,8 +299,8 @@
         <div class="setting-row__info">
           <span class="setting-row__label">Points per £___ spent</span>
           <span class="setting-row__desc">
-            Award 1 point for every X pence spent. Enter 100 for 1 point per £1,
-            or 500 for 1 point per £5. Leave blank to disable.
+            Award 1 point for every <strong>X pence</strong> spent. Enter <strong>100 for 1 point per £1</strong>,
+            or <strong>500 for 1 point per £5</strong>. Leave blank to disable.
           </span>
           {#if form?.loyaltyErrors?.pointsPerPence}
             <p class="field-error">{form.loyaltyErrors.pointsPerPence}</p>
@@ -463,6 +491,174 @@
         </div>
       </div>
     {/if}
+  </section>
+
+  <!-- ── Waitlist ─────────────────────────────────────── -->
+  <section class="settings-section">
+    <h2 class="settings-section__title">Waitlist</h2>
+    <p class="settings-section__subdesc">Allow customers to join a waitlist when their preferred date is fully booked.</p>
+
+    <form
+      method="POST"
+      action="?/updateWaitlist"
+      use:enhance={() => {
+        waitlistSubmitting = true
+        return async ({ update }) => {
+          waitlistSubmitting = false
+          await update()
+        }
+      }}
+    >
+      {#if waitlistEnabled}
+        <input type="hidden" name="waitlistEnabled" value="on" />
+      {/if}
+
+      <div class="setting-row">
+        <div class="setting-row__info">
+          <span class="setting-row__label">Enable waitlist</span>
+          {#if !waitlistEnabled}
+            <span class="setting-row__desc">
+              The waitlist is currently disabled. Enable it to let customers join a queue for fully booked dates.
+            </span>
+          {/if}
+        </div>
+        <button
+          type="button"
+          class="toggle"
+          class:toggle--on={waitlistEnabled}
+          onclick={() => { waitlistEnabled = !waitlistEnabled }}
+          aria-pressed={waitlistEnabled}
+          aria-label="Enable waitlist"
+        >
+          <span class="toggle__thumb"></span>
+        </button>
+      </div>
+
+      <hr class="divider" />
+
+      <div class="setting-row setting-row--stacked" class:setting-row--muted={!waitlistEnabled}>
+        <span class="setting-row__label">Notification mode</span>
+
+        <div class="segmented" role="radiogroup" aria-label="Notification mode">
+          <label class="segmented__option" class:segmented__option--active={waitlistMode === 'fifo'}>
+            <input
+              type="radio"
+              name="waitlistMode"
+              value="fifo"
+              checked={waitlistMode === 'fifo'}
+              onchange={() => { waitlistMode = 'fifo' }}
+              disabled={!waitlistEnabled}
+            />
+            First in, first out (FIFO)
+          </label>
+          <label class="segmented__option" class:segmented__option--active={waitlistMode === 'broadcast'}>
+            <input
+              type="radio"
+              name="waitlistMode"
+              value="broadcast"
+              checked={waitlistMode === 'broadcast'}
+              onchange={() => { waitlistMode = 'broadcast' }}
+              disabled={!waitlistEnabled}
+            />
+            Broadcast
+          </label>
+        </div>
+
+        <p class="segmented__helper">
+          {#if waitlistMode === 'fifo'}
+            Notify the next customer in the queue when a slot opens. They have 24 hours to book before the next person is notified.
+          {:else}
+            Notify all waitlisted customers simultaneously when a slot opens.
+          {/if}
+        </p>
+
+        {#if form?.waitlistErrors?.waitlistMode}
+          <p class="field-error">{form.waitlistErrors.waitlistMode}</p>
+        {/if}
+      </div>
+
+      {#if form?.waitlistErrors?.form}
+        <p class="form-error">{form.waitlistErrors.form}</p>
+      {/if}
+
+      <div class="settings-section__footer">
+        <Button type="submit" edges="soft" disabled={waitlistSubmitting} loading={waitlistSubmitting}>
+          {waitlistSubmitting ? 'Saving…' : 'Save waitlist settings'}
+        </Button>
+      </div>
+    </form>
+  </section>
+
+  <!-- ── Notifications ────────────────────────────────── -->
+  <section class="settings-section" id="notifications">
+    <h2 class="settings-section__title">Notifications</h2>
+    <p class="settings-section__subdesc">Control which automated notifications are sent to customers.</p>
+
+    <form
+      method="POST"
+      action="?/updateNotifications"
+      use:enhance={() => {
+        notificationsSubmitting = true
+        return async ({ update }) => {
+          notificationsSubmitting = false
+          await update()
+        }
+      }}
+    >
+      {#if notifyLoyaltyTierReached}
+        <input type="hidden" name="notifyLoyaltyTierReached" value="on" />
+      {/if}
+
+      <div class="notif-subsection">
+        <h3 class="notif-subsection__title">Email notifications</h3>
+
+        <div class="setting-row" class:setting-row--muted={!data.preferences.loyalty_enabled}>
+          <div class="setting-row__info">
+            <span class="setting-row__label">Notify customer when they unlock a new loyalty reward tier</span>
+            {#if data.preferences.loyalty_enabled}
+              <span class="setting-row__desc">
+                Sends an email when a customer's points balance crosses a tier threshold for the first time.
+              </span>
+            {:else}
+              <span class="setting-row__desc">Enable the loyalty scheme to configure loyalty notifications.</span>
+            {/if}
+          </div>
+          <button
+            type="button"
+            class="toggle"
+            class:toggle--on={notifyLoyaltyTierReached}
+            onclick={() => { notifyLoyaltyTierReached = !notifyLoyaltyTierReached }}
+            disabled={!data.preferences.loyalty_enabled}
+            aria-pressed={notifyLoyaltyTierReached}
+            aria-label="Notify customer when they unlock a new loyalty reward tier"
+          >
+            <span class="toggle__thumb"></span>
+          </button>
+        </div>
+      </div>
+
+      <hr class="divider" />
+
+      <div class="notif-subsection">
+        <h3 class="notif-subsection__title notif-subsection__title--muted">SMS notifications <ComingSoon /></h3>
+      </div>
+
+      <hr class="divider" />
+
+      <div class="notif-subsection">
+        <h3 class="notif-subsection__title notif-subsection__title--muted">WhatsApp notifications <ComingSoon /></h3>
+      </div>
+
+      {#if form?.notificationsErrors?.form}
+        <p class="form-error">{form.notificationsErrors.form}</p>
+      {/if}
+
+      <div class="settings-section__footer">
+        <Button type="submit" edges="soft" disabled={notificationsSubmitting} loading={notificationsSubmitting}>
+          {notificationsSubmitting ? 'Saving…' : 'Save notification settings'}
+        </Button>
+      </div>
+    </form>
   </section>
 
   <!-- ── Section B: Display Settings ─────────────────── -->
@@ -675,6 +871,45 @@
     margin-bottom: var(--space-4);
   }
 
+  .settings-section__header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+
+    .settings-section__title {
+      margin-bottom: 0;
+    }
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    padding: 1px var(--space-2);
+    border-radius: var(--radius-full);
+    background: var(--color-surface-hover);
+    color: var(--color-text-muted);
+    border: 1px solid var(--color-border);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: var(--transition);
+
+    &:hover {
+      color: var(--color-text);
+      border-color: var(--color-text-subtle);
+    }
+
+    &--on {
+      background: var(--color-pending-bg);
+      color: var(--color-pending-text);
+      border-color: transparent;
+    }
+  }
+
   .divider {
     border: none;
     border-top: 1px solid var(--color-border);
@@ -855,6 +1090,66 @@
     background: var(--color-bg);
     opacity: 0.6;
     cursor: not-allowed;
+  }
+
+  /* ── Segmented control (waitlist notification mode) ── */
+
+  .segmented {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .segmented__option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    background: var(--color-bg);
+    cursor: pointer;
+    transition: var(--transition);
+
+    &:has(input:disabled) {
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+  }
+
+  .segmented__option--active {
+    border-color: var(--color-primary);
+    color: var(--color-text);
+    background: var(--color-surface-hover);
+  }
+
+  .segmented__helper {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    line-height: 1.4;
+    margin: 0;
+  }
+
+  /* ── Notifications sub-sections ────────────────── */
+
+  .notif-subsection {
+    padding: var(--space-3) 0;
+  }
+
+  .notif-subsection__title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    color: var(--color-text);
+    margin: 0 0 var(--space-2);
+  }
+
+  .notif-subsection__title--muted {
+    color: var(--color-text-muted);
   }
 
   /* ── Loyalty stack warning ─────────────────────── */

@@ -471,3 +471,13 @@ entrypoint = "./functions/extend-recurring-blocks/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/extend-recurring-blocks/*.html" ]
+
+[functions.expire-waitlist]
+enabled = true
+verify_jwt = true
+import_map = "./functions/expire-waitlist/deno.json"
+# Runs daily at 8am UTC (9am London time) via a pg_cron job — see
+# supabase/migrations/20260726000000_expire_waitlist_cron.sql. This project's
+# other daily/hourly functions (send-reminders, expire-pending) are also
+# scheduled this way rather than via a config.toml `schedule` key, which isn't
+# wired up to anything in this project's Supabase setup.

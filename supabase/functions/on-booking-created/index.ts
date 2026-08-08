@@ -50,8 +50,10 @@ Deno.serve(async (req) => {
     const colorPrimary = branding?.color_primary ?? "#000000";
     const colorOnPrimary = branding?.color_on_primary ?? "#ffffff";
 
+    let resendMessageId: string | undefined;
+
     if (prefs?.email_confirmations !== false) {
-      await sendEmail({
+      const sendResult = await sendEmail({
         to: fullBooking.customer.email,
         subject: getConfirmationSubject({ shopName: fullBooking.shop.name }),
         html: bookingConfirmation({
@@ -63,6 +65,7 @@ Deno.serve(async (req) => {
           colorOnPrimary,
         }),
       });
+      resendMessageId = sendResult.id;
     }
 
     await supabase.from("notification_log").insert({
@@ -70,6 +73,7 @@ Deno.serve(async (req) => {
       type: "confirmation",
       channel: "email",
       status: "sent",
+      resend_message_id: resendMessageId,
     });
 
     if (fullBooking.shop.shop_preferences?.auto_accept) {
