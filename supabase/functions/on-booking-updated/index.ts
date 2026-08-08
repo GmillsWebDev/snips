@@ -32,15 +32,40 @@ type BaseEmailParams = {
   colorOnPrimary: string;
 };
 
+interface BookingWebhookRecord {
+  id: string;
+  status: string;
+  customer_id: string;
+  shop_id: string;
+  service_id: string;
+  start_at: string;
+  cancelled_by_role?: string | null;
+}
+
+interface FullBooking {
+  id: string;
+  customer_id: string;
+  shop_id: string;
+  start_at: string;
+  shop: { name: string; owner_id: string } | null;
+  customer: { first_name: string; last_name: string; email: string } | null;
+  service: { name: string } | null;
+  barber: { name: string } | null;
+}
+
+interface LoyaltyTier {
+  id: string;
+  name: string;
+  reward_description: string;
+  points_required: number;
+}
+
 // Bundles everything each status handler needs so they can each take a single
 // argument — keeps the dispatcher below simple and each handler self-contained.
 type NotificationContext = {
-  // deno-lint-ignore no-explicit-any
-  supabase: SupabaseClient<any, any, any>;
-  // deno-lint-ignore no-explicit-any
-  booking: any;
-  // deno-lint-ignore no-explicit-any
-  fullBooking: any;
+  supabase: SupabaseClient;
+  booking: BookingWebhookRecord;
+  fullBooking: FullBooking;
   baseParams: BaseEmailParams;
   emailEnabled: boolean;
 };
@@ -192,8 +217,7 @@ type LoyaltyAwardResult = {
   newBalance: number;
 };
 
-// deno-lint-ignore no-explicit-any
-async function awardLoyaltyPoints(supabase: NotificationContext["supabase"], booking: any, fullBooking: any): Promise<LoyaltyAwardResult | null> {
+async function awardLoyaltyPoints(supabase: NotificationContext["supabase"], booking: BookingWebhookRecord, fullBooking: FullBooking): Promise<LoyaltyAwardResult | null> {
   try {
     const { data: loyaltyPrefs } = await supabase
       .from("shop_preferences")
@@ -280,8 +304,7 @@ async function checkLoyaltyTierReached(ctx: NotificationContext, award: LoyaltyA
       .eq("is_active", true)
       .order("points_required", { ascending: true });
 
-    // deno-lint-ignore no-explicit-any
-    const newlyUnlocked = (tiers ?? []).filter((tier: any) =>
+    const newlyUnlocked = (tiers ?? []).filter((tier: LoyaltyTier) =>
       tier.points_required > award.oldBalance && tier.points_required <= award.newBalance
     );
 
@@ -296,8 +319,7 @@ async function checkLoyaltyTierReached(ctx: NotificationContext, award: LoyaltyA
     const siteUrl = Deno.env.get("SITE_URL") ?? "https://jottem.netlify.app";
     const bookingUrl = `${siteUrl}/book/${shopData?.slug ?? ""}`;
 
-    // deno-lint-ignore no-explicit-any
-    for (const tier of newlyUnlocked as any[]) {
+    for (const tier of newlyUnlocked) {
       try {
         const { id: resendMessageId } = await sendEmail({
           to: fullBooking.customer.email,
