@@ -40,7 +40,7 @@ async function notifyEntry(
   const customerName = `${entry.customers.first_name} ${entry.customers.last_name}`;
   const serviceName = entry.services?.name ?? "";
 
-  await sendEmail({
+  const { id: resendMessageId } = await sendEmail({
     to: entry.customers.email,
     subject: getSubject({ shopName: params.shopName }),
     html: waitlistNotification({
@@ -68,6 +68,7 @@ async function notifyEntry(
     type: "waitlist",
     channel: "email",
     status: "sent",
+    resend_message_id: resendMessageId,
   });
 }
 

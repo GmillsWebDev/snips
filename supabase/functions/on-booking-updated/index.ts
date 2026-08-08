@@ -51,7 +51,7 @@ async function handleAccepted(ctx: NotificationContext): Promise<void> {
   // Isolated so a failed send (bad address, provider rejection) can never 500 the whole webhook
   try {
     if (emailEnabled) {
-      await sendEmail({
+      const { id: resendMessageId } = await sendEmail({
         to: fullBooking.customer.email,
         subject: getAcceptedSubject({ shopName: baseParams.shopName }),
         html: bookingAccepted(baseParams),
@@ -61,6 +61,7 @@ async function handleAccepted(ctx: NotificationContext): Promise<void> {
         type: "accepted",
         channel: "email",
         status: "sent",
+        resend_message_id: resendMessageId,
       });
     }
   } catch (emailErr) {
@@ -89,7 +90,7 @@ async function handleRejected(ctx: NotificationContext): Promise<void> {
   // Isolated so a failed send (bad address, provider rejection) never blocks notifyWaitlist below
   try {
     if (emailEnabled) {
-      await sendEmail({
+      const { id: resendMessageId } = await sendEmail({
         to: fullBooking.customer.email,
         subject: getRejectedSubject({ shopName: baseParams.shopName }),
         html: bookingRejected(baseParams),
@@ -99,6 +100,7 @@ async function handleRejected(ctx: NotificationContext): Promise<void> {
         type: "rejected",
         channel: "email",
         status: "sent",
+        resend_message_id: resendMessageId,
       });
     }
   } catch (emailErr) {
@@ -139,7 +141,7 @@ async function handleCancelled(ctx: NotificationContext): Promise<void> {
   // Isolated so a failed send never blocks the owner alert or notifyWaitlist below
   try {
     if (emailEnabled) {
-      await sendEmail({
+      const { id: resendMessageId } = await sendEmail({
         to: fullBooking.customer.email,
         subject: getCancelledSubject({ shopName: baseParams.shopName }),
         html: bookingCancelled({ ...baseParams, cancelledBy }),
@@ -149,6 +151,7 @@ async function handleCancelled(ctx: NotificationContext): Promise<void> {
         type: "cancelled",
         channel: "email",
         status: "sent",
+        resend_message_id: resendMessageId,
       });
     }
   } catch (emailErr) {
@@ -296,7 +299,7 @@ async function checkLoyaltyTierReached(ctx: NotificationContext, award: LoyaltyA
     // deno-lint-ignore no-explicit-any
     for (const tier of newlyUnlocked as any[]) {
       try {
-        await sendEmail({
+        const { id: resendMessageId } = await sendEmail({
           to: fullBooking.customer.email,
           subject: getTierReachedSubject({ tierName: tier.name }),
           html: loyaltyTierReached({
@@ -316,6 +319,7 @@ async function checkLoyaltyTierReached(ctx: NotificationContext, award: LoyaltyA
           type: "loyalty_tier_reached",
           channel: "email",
           status: "sent",
+          resend_message_id: resendMessageId,
         });
       } catch (tierErr) {
         console.error("Loyalty tier reached email error:", tierErr);
@@ -333,7 +337,7 @@ async function handleCompleted(ctx: NotificationContext): Promise<void> {
   // Isolated so a failed send never blocks the loyalty points award below
   try {
     if (emailEnabled) {
-      await sendEmail({
+      const { id: resendMessageId } = await sendEmail({
         to: fullBooking.customer.email,
         subject: getReviewSubject({ shopName: baseParams.shopName }),
         html: reviewInvite({ ...baseParams, reviewUrl }),
@@ -343,6 +347,7 @@ async function handleCompleted(ctx: NotificationContext): Promise<void> {
         type: "review_invite",
         channel: "email",
         status: "sent",
+        resend_message_id: resendMessageId,
       });
     }
   } catch (emailErr) {
