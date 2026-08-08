@@ -7,8 +7,8 @@
 - [x] 1.2 Write and run all schema migrations (tables, indexes, constraints)
 - [x] 1.3 Configure Row Level Security policies for all tables
 - [x] 1.4 Set up Supabase Auth (email/password + magic link)
-- [x] 1.5 Write Edge Functions — built: `on-booking-created`, `on-booking-updated`, `send-reminders` (daily cron), `extend-recurring-blocks` (daily cron), `get-available-slots` (HTTP), `send-guest-booking-link`. Remaining: `expire-pending`, `notify-waitlist`
-- [ ] 1.6 Configure DB webhooks to trigger Edge Functions
+- [x] 1.5 Write Edge Functions — built: `on-booking-created`, `on-booking-updated`, `send-reminders` (daily cron), `extend-recurring-blocks` (daily cron), `get-available-slots` (HTTP), `send-guest-booking-link`, `expire-pending` (hourly cron), `expire-waitlist` (daily cron, added this session). `notify-waitlist` exists but is superseded legacy dead code (see Step 8.7 notes) — the real waitlist notification logic is the `_shared/notifyWaitlist.ts` helper called from `on-booking-updated`
+- [x] 1.6 Configure DB webhooks to trigger Edge Functions — confirmed working via `pg_net`/`pg_cron`: `bookings` INSERT/UPDATE triggers call `on-booking-created`/`on-booking-updated` directly; `send-reminders`, `expire-pending`, and `expire-waitlist` are scheduled as `pg_cron` jobs calling `net.http_post`, not via any `config.toml` setting
 
 ---
 
@@ -24,7 +24,7 @@
 ## 3 — Public Booking Flow
 - [x] 3.1 Shop landing page (`/book/[slug]`) — page file created, seed data ready for testing
 - [x] 3.2 Service selection step
-- [x] 3.3 Date & time picker (calls `get-available-slots` Edge Function)
+- [x] 3.3 Date & time picker (calls `get-available-slots` Edge Function). Mobile (≤640px): prev/next arrows hidden in favour of one continuous swipeable strip covering the full booking window, sized via JS/`ResizeObserver` so 4 full date cards show with a ~0.25-card peek of the next/previous date at each edge. Desktop keeps the paged 7-day/arrow view unchanged.
 - [x] 3.4 Customer details step (guest or login)
 - [x] 3.5 Booking confirmation page
 - [x] 3.6 Guest magic link email via Resend (`send-guest-booking-link` edge function)
@@ -69,14 +69,14 @@
 
 ## 8 — Polish & V1 Features
 - [x] 8.1 Reviews display (public page + admin visibility toggle)
-- [x] 8.2 Loyalty points tracking (earn on completed bookings, admin manual adjust, reward tiers with redemption on admin booking and customer detail pages, customer dashboard points card with log)
+- [x] 8.2 Loyalty points tracking (earn on completed bookings, admin manual adjust, reward tiers with redemption on admin booking and customer detail pages, customer dashboard points card with log). Refund policy: cancelling a booking that redeemed points shows an amber warning banner + manual "Refund N points" button on the admin booking detail page; rejecting a booking now auto-refunds redeemed points (wrapped in try/catch so a refund failure never blocks the rejection).
 - [x] 8.3 Discount codes (CRUD + validation at booking)
-- [ ] 8.4 Analytics dashboard (bookings, revenue, no-shows, popular services)
-- [ ] 8.5 Weekly calendar view in admin
-- [ ] 8.6 CSV export of bookings
-- [ ] 8.7 Waitlist feature end-to-end
-- [ ] 8.8 Mobile-optimised colour picker for branding settings
-- [ ] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel
+- [x] 8.4 Analytics dashboard — `/admin/analytics`. Range selector (7d/30d/90d/all/custom). Stat cards, bookings-over-time line chart, revenue line chart, popular services bar chart, booking breakdown ring chart, customer retention ring chart. Conditional loyalty stats. Chart.js components in `$lib/components/charts/` (LineChart, BarChart, RingChart). Nav link added.
+- [x] 8.5 Weekly calendar view — `/admin/calendar`. Week grid with prev/next navigation, bookings positioned by time (px/min scaling), colour-coded by status, configurable column count (1/3/5/7 days).
+- [x] 8.6 CSV export — GET `/admin/bookings/export`. 18 columns, London-timezone formatting, status/date range filters. Export CSV button on bookings list page.
+- [x] 8.7 Waitlist feature end-to-end. `waitlist_entries` table + `shop_preferences.waitlist_enabled`/`waitlist_mode` (fifo/broadcast). Admin settings "Waitlist" section. Customer-facing "Join waitlist" card on the booking flow when a date has zero slots (signed-in only). Customer dashboard "Waitlist" card with position/status, "Book now" button (shown when `notified`, links to that entry's own shop/service/date — no hardcoded shop), and "Leave waitlist". `_shared/notifyWaitlist.ts` fires from `on-booking-updated` on cancellation/rejection, re-checks live availability before notifying, and sends FIFO (front of queue) or broadcast (everyone) emails with a 24hr booking window. Full status lifecycle now wired: booking confirmation and `on-booking-updated`'s `accepted` case both flip a matching `notified` entry to `booked`; `rejected` reverts `booked` back to `notified` so the customer can retry. New admin management page `/admin/waitlist` (Upcoming/Past tabs, grouped by date then service, date-range filter beyond 3 visible dates, close action). New `expire-waitlist` daily cron expires stale `notified` entries, advances the FIFO queue behind them, and expires anything for a past date. Also fixed a real, separate bug found while testing this: `get-available-slots`' slot-grid algorithm stepped in fixed increments from shift-start and could step clean over a real gap when adjacent bookings had mixed durations — it now jumps the cursor to the end of the latest conflicting booking/block instead. See CLAUDE.md "Waitlist (Step 8.7)" for full details and all the deployment/schema/algorithm gotchas hit along the way.
+- [x] 8.8 Mobile-optimised colour picker for branding settings — replaced the native `<input type="color">` in `ColourRow.svelte` with Pickr (nano theme), dynamically imported (matches the Chart.js SSR-safety pattern) to avoid breaking SSR. Two real bugs found and fixed via actual browser testing (not just review): a Svelte 5 `$effect` that returned early before reading its reactive dependency never re-ran again after the first check; and the hex text input's regex accepted 3-digit shorthand on every keystroke, so typing toward a 6-digit value passed through a coincidentally-valid 3-digit prefix and got hijacked/expanded mid-type. See CLAUDE.md "Colour Picker (Pickr)" for details.
+- [x] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel. `loyaltyTierReached.ts` template (dark-theme, matches the other templates' structure; reward card uses `colorPrimary` at 10% opacity via a local hex-to-rgba helper). `/admin/settings` gained a "Notifications" section (Email/SMS/WhatsApp sub-sections, SMS and WhatsApp as `ComingSoon` placeholders so the layout doesn't need restructuring when they're built) with a `?/updateNotifications` action bound to the new `shop_preferences.notify_loyalty_tier_reached` column; the toggle stays visible but disabled/muted (not hidden) when the loyalty scheme itself is off, and the Loyalty Points panel shows a small "Tier emails: On/Off" status pill linking to the Notifications section. `on-booking-updated`'s `handleCompleted` now calls a new `checkLoyaltyTierReached` helper after the points award — compares old/new balance against active tiers, sends one email per newly-crossed tier, logs each to `notification_log` (`type = 'loyalty_tier_reached'`, a value the CHECK constraint had to be widened to allow). Also fixed two pre-existing bugs found while working in this area: the `reviewInvite` email linked to a nonexistent `/review/{id}` route instead of the real `/booking/{id}/review`; and `notification_log.brevo_message_id` — a legacy always-null column from before the Resend migration — was renamed to `resend_message_id` and wired up across all 4 functions that log notifications, since `sendEmail()` now returns Resend's message id instead of discarding it. See CLAUDE.md "Loyalty Tier–Reached Notification (Step 8.9)" and "Resend Message ID Tracking" for full details.
 
 ---
 

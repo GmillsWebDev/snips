@@ -368,6 +368,11 @@
               service_id={booking.service_id}
               booking_window_days={shop.booking_window_days}
               timezone={shop.timezone}
+              shopId={shop.id}
+              waitlistEnabled={data.waitlistEnabled}
+              isLoggedIn={data.user !== null}
+              customerWaitlistEntries={data.customerWaitlistEntries}
+              onloginredirect={handleLoginRedirect}
               bind:selected_start_at={booking.start_at}
             />
           {:else}

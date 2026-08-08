@@ -127,24 +127,32 @@ Deno.serve(async (req) => {
         const cursorMs = cursor.toMillis();
         const slotEndMs = slotEnd.toMillis();
 
-        const isBooked = (existingBookings ?? []).some((b) => {
+        // Collect the end times of everything overlapping this candidate — bookings on
+        // the same day commonly mix durations (e.g. 45/15/30/30 min back to back), so a
+        // fixed step of slotDuration from the shift start can step clean over a real gap
+        // without ever landing a candidate inside it. Jumping the cursor to the latest
+        // conflicting end time (instead of a fixed step) means every genuine gap gets tested.
+        const conflictEnds: number[] = [];
+
+        for (const b of existingBookings ?? []) {
           const bStart = DateTime.fromISO(b.start_at).toMillis();
           const bEnd = DateTime.fromISO(b.end_at).toMillis();
-          return cursorMs < bEnd && slotEndMs > bStart;
-        });
-
-        const isBlocked = (blockedSlots ?? []).some((b) => {
-          const bStart = DateTime.fromISO(b.start_at).toMillis();
-          const bEnd = DateTime.fromISO(b.end_at).toMillis();
-          return cursorMs < bEnd && slotEndMs > bStart;
-        });
-
-        if (!isBooked && !isBlocked) {
-          // Return as UTC ISO — the frontend formats to local time using the shop timezone
-          allSlots.push(cursor.toUTC().toISO() ?? "");
+          if (cursorMs < bEnd && slotEndMs > bStart) conflictEnds.push(bEnd);
         }
 
-        cursor = cursor.plus({ minutes: slotDuration });
+        for (const b of blockedSlots ?? []) {
+          const bStart = DateTime.fromISO(b.start_at).toMillis();
+          const bEnd = DateTime.fromISO(b.end_at).toMillis();
+          if (cursorMs < bEnd && slotEndMs > bStart) conflictEnds.push(bEnd);
+        }
+
+        if (conflictEnds.length === 0) {
+          // Return as UTC ISO — the frontend formats to local time using the shop timezone
+          allSlots.push(cursor.toUTC().toISO() ?? "");
+          cursor = cursor.plus({ minutes: slotDuration });
+        } else {
+          cursor = DateTime.fromMillis(Math.max(...conflictEnds), { zone: timezone });
+        }
       }
     }
 

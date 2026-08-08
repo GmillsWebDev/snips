@@ -1,17 +1,29 @@
 <script lang="ts">
   import { createSupabaseBrowserClient } from '$lib/supabase'
 
+  type CustomerWaitlistEntry = { service_id: string; requested_date: string }
+
   let {
     barber_id,
     service_id,
     booking_window_days,
     timezone,
+    shopId,
+    waitlistEnabled = false,
+    isLoggedIn = false,
+    customerWaitlistEntries = [],
+    onloginredirect,
     selected_start_at = $bindable(null),
   }: {
     barber_id: string
     service_id: string
     booking_window_days: number
     timezone: string
+    shopId: string
+    waitlistEnabled?: boolean
+    isLoggedIn?: boolean
+    customerWaitlistEntries?: CustomerWaitlistEntry[]
+    onloginredirect?: () => void
     selected_start_at?: string | null
   } = $props()
 
@@ -35,6 +47,37 @@
   let monthYear = $state(todayYear)
   let monthMonth = $state(todayMonthIndex)
   let selectedDate = $state<string | null>(null)
+  let isMobile = $state(false)
+  let dateCardsEl: HTMLDivElement | null = null
+  let mobileCardWidthPx = $state(0)
+  let mobilePeekPx = $state(0)
+
+  $effect(() => {
+    const mq = window.matchMedia('(max-width: 640px)')
+    isMobile = mq.matches
+    const onChange = (e: MediaQueryListEvent) => { isMobile = e.matches }
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  })
+
+  // Size cards from the container's actual pixel width so the peek at each
+  // end is a true 0.25 card-widths — percentage-based sizing can't do this
+  // cleanly because the container's own peek padding shrinks the box that
+  // percentages are resolved against.
+  $effect(() => {
+    if (!isMobile || !dateCardsEl) return
+    const el = dateCardsEl
+    function measure() {
+      const gap = parseFloat(getComputedStyle(el).columnGap) || 0
+      const c = (el.clientWidth - 4 * gap) / 4.5
+      mobileCardWidthPx = c
+      mobilePeekPx = c * 0.25
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  })
 
   // Deeply reactive — property assignments are tracked by Svelte 5
   let availability = $state<Record<string, string>>({})
@@ -51,6 +94,20 @@
     }
     return out
   })
+
+  // Mobile: one continuous swipeable strip covering the full booking window,
+  // rather than the desktop's paged 7-day-at-a-time view.
+  let allDates = $derived.by(() => {
+    const out: string[] = []
+    for (let i = 0; i <= booking_window_days; i++) {
+      const d = new Date(noon(todayStr))
+      d.setDate(d.getDate() + i)
+      out.push(toDateStr(d))
+    }
+    return out
+  })
+
+  let displayDates = $derived(isMobile ? allDates : stripDates)
 
   let canGoPrev = $derived(toDateStr(windowStart) > todayStr)
   let canGoNext = $derived.by(() => {
@@ -112,10 +169,67 @@
   }
 
   async function selectDate(dateStr: string) {
-    if (outOfRange(dateStr) || availability[dateStr] === 'unavailable') return
+    // A date with zero slots must still be selectable — that's what surfaces
+    // the "no availability" message and the waitlist card. Only genuinely
+    // out-of-range dates (past, or beyond the booking window) are blocked.
+    if (outOfRange(dateStr)) return
     selectedDate = dateStr
     selected_start_at = null
+    waitlistError = null
     if (!slotCache[dateStr]) await fetchAvailability(dateStr)
+  }
+
+  // Dates already on the waitlist (for this service) before this component
+  // mounted, vs. ones joined during this session — kept separate so the
+  // "already on the waitlist" and "you just joined" messages read correctly.
+  const priorWaitlistDates = new Set(
+    customerWaitlistEntries.filter(e => e.service_id === service_id).map(e => e.requested_date)
+  )
+  let justJoinedDates = $state<Set<string>>(new Set())
+  let waitlistJoining = $state(false)
+  let waitlistError = $state<string | null>(null)
+
+  let onWaitlistPriorly = $derived(selectedDate !== null && priorWaitlistDates.has(selectedDate))
+  let onWaitlistJustNow = $derived(selectedDate !== null && justJoinedDates.has(selectedDate))
+
+  $effect(() => {
+    if (selectedDate && slots.length === 0 && availability[selectedDate] === 'unavailable') {
+      console.log('[DatePicker] no slots for', selectedDate, { waitlistEnabled, isLoggedIn, onWaitlistPriorly })
+    }
+  })
+
+  async function joinWaitlist() {
+    if (!selectedDate) return
+    waitlistJoining = true
+    waitlistError = null
+
+    const fd = new FormData()
+    fd.set('shopId', shopId)
+    fd.set('serviceId', service_id)
+    fd.set('requestedDate', selectedDate)
+
+    try {
+      const response = await fetch('?/joinWaitlist', {
+        method: 'POST',
+        body: fd,
+        headers: { 'x-sveltekit-action': 'true' },
+      })
+      const result = (await response.json()) as { type: string; data?: { message?: string } }
+
+      if (result.type === 'success') {
+        justJoinedDates.add(selectedDate)
+      } else {
+        waitlistError = result.data?.message ?? 'Could not join the waitlist. Please try again.'
+      }
+    } catch {
+      waitlistError = 'Could not join the waitlist. Please try again.'
+    } finally {
+      waitlistJoining = false
+    }
+  }
+
+  function fmtWaitlistDate(s: string): string {
+    return noon(s).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
   }
 
   function prevWeek() {
@@ -130,7 +244,7 @@
   function openMonth() { monthYear = windowStart.getFullYear(); monthMonth = windowStart.getMonth(); showMonth = true }
 
   function pickFromMonth(dateStr: string) {
-    if (!dateStr || outOfRange(dateStr) || availability[dateStr] === 'unavailable') return
+    if (!dateStr || outOfRange(dateStr)) return
     showMonth = false
     windowStart = noon(dateStr)
     selectDate(dateStr)
@@ -153,8 +267,12 @@
       </svg>
     </button>
 
-    <div class="date-cards">
-      {#each stripDates as dateStr (dateStr)}
+    <div
+      class="date-cards"
+      bind:this={dateCardsEl}
+      style={isMobile && mobileCardWidthPx ? `--mobile-card-w: ${mobileCardWidthPx}px; --mobile-peek: ${mobilePeekPx}px` : undefined}
+    >
+      {#each displayDates as dateStr (dateStr)}
         {@const oor = outOfRange(dateStr)}
         {@const status = availability[dateStr]}
         {@const unavail = oor || status === 'unavailable'}
@@ -164,7 +282,7 @@
           class:date-card--selected={selectedDate === dateStr}
           class:date-card--unavailable={unavail}
           class:date-card--loading={isLoading}
-          disabled={unavail || isLoading}
+          disabled={oor || isLoading}
           onclick={() => selectDate(dateStr)}
           use:observe={dateStr}
           aria-pressed={selectedDate === dateStr}
@@ -228,7 +346,7 @@
               class:month-cell--disabled={unavail}
               class:month-cell--today={cell === todayStr}
               class:month-cell--loading={status === 'loading'}
-              disabled={unavail}
+              disabled={oor}
               onclick={() => pickFromMonth(cell)}
               use:observe={cell}
               aria-label="{noon(cell).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}"
@@ -260,6 +378,38 @@
       </p>
     {:else if slots.length === 0}
       <p class="slots-msg">No availability on this date — please try another day.</p>
+
+      {#if waitlistEnabled}
+        <div class="waitlist-card">
+          <p class="waitlist-card__text">No slots available on {fmtWaitlistDate(selectedDate)}.</p>
+
+          {#if onWaitlistJustNow}
+            <p class="waitlist-card__hint waitlist-card__hint--success">
+              You're on the waitlist! We'll email you if a slot opens up.
+            </p>
+          {:else if onWaitlistPriorly}
+            <p class="waitlist-card__hint">
+              You're already on the waitlist for this date. We'll email you if a slot opens up.
+            </p>
+          {:else if !isLoggedIn}
+            <p class="waitlist-card__hint">
+              <button type="button" class="waitlist-card__link" onclick={onloginredirect}>Sign in</button>
+              to join the waitlist.
+            </p>
+          {:else}
+            <p class="waitlist-card__text">Want to be notified if a slot opens up?</p>
+            <button
+              type="button"
+              class="waitlist-card__btn"
+              disabled={waitlistJoining}
+              onclick={joinWaitlist}
+            >{waitlistJoining ? 'Joining…' : 'Join waitlist'}</button>
+            {#if waitlistError}
+              <p class="waitlist-card__error">{waitlistError}</p>
+            {/if}
+          {/if}
+        </div>
+      {/if}
     {:else}
       <p class="slots__label">Available times</p>
       <ul class="slots__grid">
@@ -338,6 +488,9 @@
 
   .date-card--unavailable {
     opacity: 0.45;
+  }
+
+  .date-card:disabled {
     cursor: not-allowed;
   }
 
@@ -365,6 +518,29 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--color-text-subtle);
+  }
+
+  @media (max-width: 640px) {
+    .date-strip__row > .nav-btn {
+      display: none;
+    }
+
+    .date-cards {
+      overflow-x: auto;
+      touch-action: pan-x;
+      overscroll-behavior-x: contain;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding-inline: var(--mobile-peek, 0);
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+    }
+
+    .date-card {
+      flex: 0 0 var(--mobile-card-w, calc((100% - 3 * var(--space-1)) / 4));
+    }
   }
 
   /* ── Nav buttons ────────────────────────────────────────── */
@@ -515,6 +691,9 @@
 
   .month-cell--disabled {
     opacity: 0.3;
+  }
+
+  .month-cell:disabled {
     cursor: not-allowed;
   }
 
@@ -572,6 +751,65 @@
   }
 
   .slots-msg--error { color: var(--color-error); }
+
+  /* ── Waitlist card ──────────────────────────────────────── */
+  .waitlist-card {
+    margin-top: var(--space-2);
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .waitlist-card__text {
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+  }
+
+  .waitlist-card__hint {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+
+  .waitlist-card__hint--success {
+    color: var(--color-accepted-text);
+    font-weight: 600;
+  }
+
+  .waitlist-card__link {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: var(--color-primary);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .waitlist-card__btn {
+    align-self: flex-start;
+    padding: var(--space-2) var(--space-4);
+    background: var(--color-primary);
+    color: var(--color-on-primary, #fff);
+    border: none;
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition);
+
+    &:hover:not(:disabled) { background: var(--color-primary-hover); }
+    &:disabled { opacity: 0.6; cursor: default; }
+  }
+
+  .waitlist-card__error {
+    font-size: var(--font-size-xs);
+    color: var(--color-error);
+  }
 
   .slots__label {
     font-size: var(--font-size-sm);

@@ -2,7 +2,7 @@ export const sendEmail = async (options: {
   to: string;
   subject: string;
   html: string;
-}): Promise<unknown> => {
+}): Promise<{ id: string }> => {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
