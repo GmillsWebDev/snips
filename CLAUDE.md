@@ -478,11 +478,11 @@ Steps completed through build checklist:
 - [x] 8.6 CSV export of bookings — GET `/admin/bookings/export`. Accepts `status`, `from`, `to` query params matching current bookings filter state. 18-column CSV with London-timezone date formatting and proper cell escaping. Export CSV button sits at the right end of the bookings page filter bar.
 - [x] 8.7 Waitlist feature end-to-end — admin settings toggle + mode, customer join flow on the booking page, customer dashboard view (with "Book now" button), `notifyWaitlist` shared helper wired into `on-booking-updated` on cancel/reject, full `notified`↔`booked` status lifecycle, admin management page (`/admin/waitlist`), and the `expire-waitlist` daily cron. Also fixed a real, separate bug in `get-available-slots`' slot-finding algorithm found while testing this. See "Waitlist (Step 8.7)" below for full details, including the deployment, algorithm, and data gotchas hit along the way.
 - [x] 8.8 Mobile-optimised colour picker for branding settings — native `<input type="color">` replaced with Pickr (nano theme) in `ColourRow.svelte`. See "Colour Picker (Pickr)" below.
-- [ ] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel
+- [x] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel — `loyaltyTierReached.ts` template, `/admin/settings` "Notifications" section (with SMS/WhatsApp `ComingSoon` placeholders and a status pill on the Loyalty Points panel), and the actual `on-booking-updated` tier-crossing check. Also fixed two bugs found along the way: `reviewInvite`'s dead `/review/{id}` link, and the never-wired `notification_log.brevo_message_id` (renamed to `resend_message_id` and now populated). See "Loyalty Tier–Reached Notification (Step 8.9)" and "Resend Message ID Tracking" below.
 - [ ] 9+ — Multi-barber expansion
 - [ ] 10+ — Payments (Stripe)
 
-Section 8 is in progress. Steps 8.1–8.8 are complete, plus the loyalty refund-on-rejection addition and a mobile date-picker UX pass (see "Key Implementation Details" below). Next up: 8.9 (loyalty tier email + notification settings panel), plus a deferred admin "manual add to waitlist" enhancement raised but not scheduled.
+Section 8 is complete (8.1–8.9). Next up: 9+ (multi-barber expansion), plus a deferred admin "manual add to waitlist" enhancement raised but not scheduled.
 
 ---
 
@@ -563,7 +563,7 @@ Used in the branding settings section to show live ratio, badge, and detail text
 
 ### Notification System (Resend / Step 7)
 
-**Email templates** — 7 files in `supabase/functions/_templates/`, each exporting `getSubject()` and a named HTML function:
+**Email templates** — 8 files in `supabase/functions/_templates/`, each exporting `getSubject()` and a named HTML function:
 
 | Template | Trigger |
 |---|---|
@@ -574,6 +574,7 @@ Used in the branding settings section to show live ratio, badge, and detail text
 | `bookingReminder` | Daily cron, 24hr before appointment |
 | `reviewInvite` | Status → `completed` |
 | `waitlistNotification` | Waitlist promotion |
+| `loyaltyTierReached` | Points balance crosses an active tier threshold on `booking_completed` (Step 8.9) |
 
 All templates use dark-themed inline HTML with brand colour params. No Tailwind, no external CSS.
 
@@ -589,11 +590,13 @@ All templates use dark-themed inline HTML with brand colour params. No Tailwind,
 - `email_reminders` — controls the 24hr reminder only
 - **NOT** `email_enabled` — that column does not exist
 
-**`notification_log` schema:** `id`, `booking_id` (nullable as of Step 8.7 — see below), `customer_id` (added Step 8.7), `type`, `channel`, `status`, `sent_at`, `brevo_message_id` (legacy column, unused since Resend migration). Type constraint values: `'confirmation' | 'reminder' | 'accepted' | 'rejected' | 'cancelled' | 'waitlist' | 'review_invite'` — these are short names, **not** the camelCase template file names. `type = 'waitlist'` is logged against `customer_id` with `booking_id` left null, since a waitlist notification email goes out before any booking exists.
+**`notification_log` schema:** `id`, `booking_id` (nullable as of Step 8.7 — see below), `customer_id` (added Step 8.7), `type`, `channel`, `status`, `sent_at`, `resend_message_id` (renamed from the legacy `brevo_message_id` — see "Resend Message ID Tracking" below). Type constraint values: `'confirmation' | 'reminder' | 'accepted' | 'rejected' | 'cancelled' | 'waitlist' | 'review_invite' | 'loyalty_tier_reached'` — these are short names, **not** the camelCase template file names. `type = 'waitlist'` is logged against `customer_id` with `booking_id` left null, since a waitlist notification email goes out before any booking exists.
 
 **`send-reminders` cron:** Runs daily at 7am UTC. Queries bookings starting between 23–25hr from now. Deduplicates by checking `notification_log` for an existing `type = 'bookingReminder'` row for that booking. Respects `email_reminders` preference.
 
 **Admin booking detail:** Shows a "Notification history" panel listing all `notification_log` rows for the booking — type, channel, timestamp, status badge. Sits alongside the "Other bookings" panel on desktop; stacks on mobile.
+
+**Resend Message ID Tracking:** `notification_log.brevo_message_id` was a legacy column from before the Resend migration and had always been null — nothing ever wrote to it. Migration `20260727000002_notification_log_resend_message_id.sql` renamed it to `resend_message_id`. `sendEmail()` (`_shared/sendEmail.ts`) now returns `{ id: string }` from Resend's API response, and every call site that logs to `notification_log` (`on-booking-created`, `on-booking-updated`'s four handlers, `_shared/notifyWaitlist.ts`, `send-reminders`) captures that id and passes it through as `resend_message_id`. Owner-alert emails (new booking request, customer cancellation) are still not logged to `notification_log` at all, so they have no message id to capture — unchanged from before.
 
 ### Loyalty Points Refund Policy
 
@@ -756,6 +759,34 @@ Scheduled via `pg_cron` + `pg_net.http_post` (`cron.schedule('expire-waitlist', 
 - **Gotcha #2 — 3-digit hex shorthand matched mid-keystroke and hijacked 6-digit typing.** The hex text input's regex accepted *either* a complete 6-digit hex *or* a 3-digit shorthand, checked on every keystroke (this predates Pickr — the original native-input version had the identical regex, it just never surfaced because native `<input type="color">` silently rejects malformed values). Typing `ff0000` passes through `ff0` at the 3rd character — itself valid 3-digit shorthand — so it got live-applied and Pickr expanded it to `#ffff00` (each digit doubled), hijacking the rest of the input; backspacing reproduced the same thing in reverse. Fixed: `handleHexInput` (on `oninput`) only live-applies a complete 6-digit value; a new `handleHexBlur` (on `onblur`) accepts a deliberately-finished 3-digit shorthand once the user stops typing, instead of mid-keystroke.
 - Both bugs were found by actually driving the component in a browser via a throwaway Playwright script (cleaned up afterward) — not by review alone. The first verification pass used `page.fill()` (sets the whole value in one shot) and missed gotcha #2 entirely; switching to `page.locator(...).pressSequentially()` to simulate real keystrokes reproduced it immediately.
 - `:global(.pcr-button)`/`:global(.pcr-app)` overrides are necessary (not just convenient) since Pickr portals its popup to `<body>`, outside this component's own DOM — Svelte's scoped styles can't reach it. Overrides use this app's own CSS variables (`--color-surface`, `--color-border`, etc.), not hardcoded colours — this app is actually **light**-themed by default (`--color-bg: #fafafa` in `app.css`), so a hardcoded dark override would have looked visibly wrong.
+
+---
+
+### Loyalty Tier–Reached Notification (Step 8.9)
+
+Built in three separate passes in the same session: the email template, the admin settings UI, then the actual edge-function logic that triggers it. All three needed their own migrations/fixes along the way — see "Notes & Decisions Log" in the plan doc for the full narrative.
+
+**`loyaltyTierReached.ts`** (`supabase/functions/_templates/`) — follows the same dark-theme structure as every other template (`#0f0f0f` body, `#1a1a1a` card, same font stack), but its param shape diverges from the booking-based templates: `shopName`, `customerName`, `tierName`, `rewardDescription`, `currentPoints`, `colorPrimary`, `colorOnPrimary`, `bookingUrl` — no `serviceName`/`appointmentDate`, since a tier crossing has no associated appointment. `getSubject({ tierName })` also diverges from the `{ shopName }` shape every other template's `getSubject` uses. The reward card uses `colorPrimary` at 10% opacity as its background and full `colorPrimary` as its border — done via a small local `hexToRgba(hex, alpha)` helper (expands 3-digit shorthand, parses to `rgba(r,g,b,a)`) rather than CSS `color-mix()`, since email client support for `color-mix()` is unreliable.
+
+**Admin settings — Notifications section** (`/admin/settings`): a new section between Waitlist and Display Settings, structured as the future home for SMS/WhatsApp toggles from the start (both rendered as muted headings + `ComingSoon` badges, no inputs) so it won't need restructuring when those channels are built. `?/updateNotifications` action follows the exact same checkbox-parsing pattern as `?/updateWaitlist` (`formData.get('notifyLoyaltyTierReached') === 'on'`), writing to the new `shop_preferences.notify_loyalty_tier_reached` column.
+
+- **The toggle stays visible when loyalty is off, just disabled/muted** — not hidden, which was the first version. Uses the same `setting-row--muted` (opacity + `pointer-events: none`) pattern already used for the loyalty points-per-booking/pence inputs, with the toggle `<button>` itself also getting a real `disabled` attribute. The label's description swaps to "Enable the loyalty scheme to configure loyalty notifications." in that state.
+- **Status pill on the Loyalty Points panel:** since `notify_loyalty_tier_reached` defaults to `true`, a shop owner enabling loyalty for the first time gets tier emails on by default without necessarily noticing. Discussed three options (status pill / warning banner / nothing) before building — see the plan doc's Notes & Decisions Log for the full pros/cons. Landed on a small pill next to the "Loyalty Points" header reading "Tier emails: On" (amber, `--color-pending-bg`/`-text`) or "Tier emails: Off" (muted grey), wrapped in `<a href="#notifications">` to jump straight to the real control. It's a pure readout of the same `notifyLoyaltyTierReached` state already driving the Notifications toggle — no second control, so nothing can fall out of sync. Only rendered when the loyalty scheme itself is enabled (a tier-email status is meaningless with loyalty off).
+
+**`on-booking-updated` wiring** (`handleCompleted` → `awardLoyaltyPoints` → `checkLoyaltyTierReached`):
+
+1. `awardLoyaltyPoints` now returns `{ pointsAwarded, oldBalance, newBalance } | null` instead of `void`, so the balances either side of the award are available to the tier check. Returns `null` whenever no points were actually awarded (loyalty disabled, or the computed points came out ≤ 0) — the caller skips the tier check entirely in that case.
+2. `checkLoyaltyTierReached(ctx, award)` — early-returns if `pointsAwarded === 0`, if the customer has opted out via `email_confirmations` (`ctx.emailEnabled` — not in the original spec for this step, but added since every other email in this file already respects it), or if `shop_preferences.notify_loyalty_tier_reached` is off. Otherwise fetches all active `loyalty_reward_tiers` for the shop ordered by `points_required ASC`, filters to `tier.points_required > oldBalance && tier.points_required <= newBalance` (tiers newly crossed by *this* award specifically), and — if any — fetches the shop's `slug` to build `bookingUrl = ${SITE_URL}/book/${slug}` (same `SITE_URL` env fallback pattern as `_shared/notifyWaitlist.ts`).
+3. One email + one `notification_log` row (`type: 'loyalty_tier_reached'`) per newly-crossed tier, each send wrapped in its own try/catch (one tier's failure doesn't block the others), the whole function wrapped in an outer try/catch (never affects the points award, which has already committed by the time this runs).
+4. **Dedup is implicit, not `notification_log`-based** — because the crossed-tier filter compares this specific award's `oldBalance`/`newBalance`, a tier already passed on an earlier booking can never re-fire on a later one (its `points_required` is no longer `> oldBalance`). No extra lookup query needed, unlike what the plan doc originally sketched.
+5. `notification_log.type`'s CHECK constraint didn't include `'loyalty_tier_reached'` — it's not one of the original allowed values. Migration `20260727000001_notification_log_loyalty_tier_reached.sql` widened it (drop + recreate `notification_log_type_check`).
+6. `shop_preferences.notify_loyalty_tier_reached` itself needed its own migration too (`20260727000000_notify_loyalty_tier_reached.sql`) — the plan doc already described the column as if it existed, but no migration had ever actually added it. Caught before the settings page shipped (the load query would have 500'd), not after.
+
+**Bugs found and fixed while working in this area (not part of the original 8.9 spec, but caught along the way):**
+
+- **`reviewInvite`'s CTA linked to a dead route.** `handleCompleted` built `reviewUrl` as `${PUBLIC_APP_URL}/review/${booking.id}` — there has never been a route at `/review/[id]`; the real review form lives at `(customer)/booking/[id]/review/` (correctly documented in the plan doc's own route tree the whole time). Every "Leave a review" email sent before this fix linked to a 404. Fixed to `${PUBLIC_APP_URL}/booking/${booking.id}/review` and redeployed.
+- **`notification_log.brevo_message_id` renamed to `resend_message_id` and actually wired up.** The column predates the Resend migration and had always been null — confirmed via grep that nothing in the codebase read or wrote it before touching it. Migration `20260727000002_notification_log_resend_message_id.sql` renamed it (safe: nothing reads the column, so no call sites break). `sendEmail()` (`_shared/sendEmail.ts`) now returns `{ id: string }` from Resend's API response instead of discarding it (`Promise<unknown>` → `Promise<{ id: string }>`). Every call site that logs to `notification_log` now captures that id — `on-booking-created` (confirmation), `on-booking-updated` (accepted/rejected/cancelled/review-invite/loyalty-tier-reached — 5 sites), `_shared/notifyWaitlist.ts`, `send-reminders`. Owner-alert emails (new booking request, customer cancellation alert) were never logged to `notification_log` in the first place, so there's nothing to capture there — unchanged.
+- Redeployed after each fix: `on-booking-updated` (tier logic, review link fix), then `on-booking-created`/`send-reminders`/`expire-waitlist` for the message-id rename — `expire-waitlist` needed redeploying too even though its own `index.ts` wasn't touched, because it imports `_shared/notifyWaitlist.ts`, which was.
 
 ---
 

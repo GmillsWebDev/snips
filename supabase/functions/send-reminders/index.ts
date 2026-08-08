@@ -73,7 +73,7 @@ Deno.serve(async (_req) => {
       const customerName = `${booking.customer.first_name} ${booking.customer.last_name}`;
 
       try {
-        await sendEmail({
+        const { id: resendMessageId } = await sendEmail({
           to: booking.customer.email,
           subject: getReminderSubject({ shopName: booking.shop.name }),
           html: bookingReminder({
@@ -91,6 +91,7 @@ Deno.serve(async (_req) => {
           type: "reminder",
           channel: "email",
           status: "sent",
+          resend_message_id: resendMessageId,
         });
 
         sent++;

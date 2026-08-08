@@ -15,6 +15,7 @@ export type ShopPreferences = {
   loyalty_points_per_pence: number | null
   waitlist_enabled: boolean
   waitlist_mode: 'fifo' | 'broadcast'
+  notify_loyalty_tier_reached: boolean
 }
 
 export type ShopDisplaySettings = {
@@ -64,7 +65,7 @@ export const load: PageServerLoad = async ({ parent }) => {
   ] = await Promise.all([
     admin
       .from('shop_preferences')
-      .select('id, booking_window_days, buffer_minutes, auto_accept, deposit_required, show_shop_page, loyalty_enabled, loyalty_points_per_booking, loyalty_points_per_pence, waitlist_enabled, waitlist_mode')
+      .select('id, booking_window_days, buffer_minutes, auto_accept, deposit_required, show_shop_page, loyalty_enabled, loyalty_points_per_booking, loyalty_points_per_pence, waitlist_enabled, waitlist_mode, notify_loyalty_tier_reached')
       .eq('shop_id', role.shop_id)
       .single(),
     admin
@@ -297,6 +298,30 @@ export const actions: Actions = {
       .eq('shop_id', role.shop_id)
 
     if (updateErr) return fail(500, { waitlistErrors: { form: 'Failed to save waitlist settings. Please try again.' } })
+
+    return redirect(303, '/admin/settings?saved=1')
+  },
+
+  updateNotifications: async ({ request, locals }) => {
+    type NotificationsErrors = { form?: string }
+
+    const { user } = await locals.safeGetSession()
+    if (!user) return fail<{ notificationsErrors: NotificationsErrors }>(403, { notificationsErrors: { form: 'Not authenticated' } })
+
+    const role = await getRole(locals.supabase, user.id)
+    if (!role) return fail<{ notificationsErrors: NotificationsErrors }>(403, { notificationsErrors: { form: 'Not authorized' } })
+
+    const formData = await request.formData()
+    const notifyLoyaltyTierReached = formData.get('notifyLoyaltyTierReached') === 'on'
+
+    const admin = createSupabaseAdminClient()
+
+    const { error: updateErr } = await admin
+      .from('shop_preferences')
+      .update({ notify_loyalty_tier_reached: notifyLoyaltyTierReached })
+      .eq('shop_id', role.shop_id)
+
+    if (updateErr) return fail(500, { notificationsErrors: { form: 'Failed to save notification settings. Please try again.' } })
 
     return redirect(303, '/admin/settings?saved=1')
   },
