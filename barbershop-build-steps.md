@@ -81,6 +81,14 @@
 
 ---
 
+## Refinement & Tidy-Up (ongoing, branch `feature/refinement-tidy-up`)
+
+UI/UX and maintainability passes over already-built features, run alongside — not instead of — the numbered build steps below.
+
+- [x] Admin settings page (`/admin/settings`) split from one 1540-line `+page.svelte` into six panel components (`BookingPreferences`, `LoyaltyPoints`, `Waitlist`, `Notifications`, `DisplaySettings`, `Branding`) under `$lib/components/admin/settings/`, plus a new shared `Toggle.svelte` primitive that replaced seven duplicated toggle-switch instances. `+page.server.ts` intentionally left as one file. See CLAUDE.md "Admin Settings Page — Componentised (Refinement Pass)" for full detail.
+
+---
+
 ## 9 — Multi-Barber Expansion
 - [ ] 9.1 Shop settings toggle (`solo` → `multi`)
 - [ ] 9.2 Barber management CRUD

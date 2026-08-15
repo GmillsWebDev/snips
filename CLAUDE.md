@@ -12,9 +12,9 @@ snips/
     src/
       lib/
         components/
-          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent)
+          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent, Toggle)
           booking/            ← Booking flow specific components
-          admin/              ← Admin dashboard specific components (ColourRow)
+          admin/              ← Admin dashboard specific components (ColourRow, settings/ — BookingPreferences, LoyaltyPoints, Waitlist, Notifications, DisplaySettings, Branding)
           charts/             ← Reusable Chart.js chart components (LineChart, BarChart, RingChart)
           landing/            ← Marketing / landing page components (Hero, Nav, Footer, Button)
           layout/             ← App shell components (Nav — shared admin nav)
@@ -504,6 +504,8 @@ Steps completed through build checklist:
 
 Section 8 is complete (8.1–8.10). Next up: 9+ (multi-barber expansion), plus a deferred admin "manual add to waitlist" enhancement raised but not scheduled.
 
+**Refinement pass (branch `feature/refinement-tidy-up`, ongoing):** working through already-built features for UI/UX and maintainability cleanups ahead of Section 9, rather than new build-checklist steps. First change: `/admin/settings` split from one 1540-line `+page.svelte` into six panel components — see "Admin Settings Page — Componentised (Refinement Pass)" below.
+
 ---
 
 ## Key Implementation Details
@@ -551,8 +553,8 @@ The `create_shop_defaults()` trigger seeds all four columns. The admin settings 
 
 ### Shop Settings UI
 
-- Lives at a single `/admin/settings` page (not sub-routes), with three sections: Booking Preferences, Display Settings (all coming-soon), and Branding
-- Server actions: `?/updatePreferences` (validates `booking_window_days` 1–365 and `buffer_minutes` 0–120) and `?/updateBranding` (validates all four hex colours, normalises 3→6 digit)
+- Lives at a single `/admin/settings` page (not sub-routes), with six panels: Booking Preferences, Loyalty Points, Waitlist, Notifications, Display Settings (all coming-soon), and Branding. Each panel is its own component under `$lib/components/admin/settings/` — see "Admin Settings Page — Componentised (Refinement Pass)" below for the split and the trade-offs it involved
+- Server actions: `?/updatePreferences` (validates `booking_window_days` 1–365 and `buffer_minutes` 0–120) and `?/updateBranding` (validates all four hex colours, normalises 3→6 digit) — plus `?/updateLoyalty`, `?/updateWaitlist`, `?/updateNotifications`, `?/addTier`, `?/toggleTier`, `?/deleteTier`, all still in the one `+page.server.ts` (see below)
 - Success redirects to `?saved=1`; page detects the param, sets `showToast`, calls `goto(..., { replaceState: true })` to strip it, and auto-dismisses after 5 s — this is the standard toast pattern for form actions across the admin
 - `ColourRow.svelte` (`$lib/components/admin/`) — reusable colour row: colour picker + `#` + hex text input, bidirectionally synced via `$bindable` props (`pickerValue` and `hexValue`)
 - `ComingSoon.svelte` (`$lib/components/ui/`) — small pill badge for unbuilt features; renders inline in labels
@@ -832,6 +834,18 @@ Built in three separate passes in the same session: the email template, the admi
 - Same `$effect`/`handleWindowClick` mechanism used for the desktop dropdowns also closes the mobile menu (on route change or an outside click).
 
 **Verification:** admin routes are auth-guarded (`(admin)/+layout.server.ts`), so rather than fabricate login credentials, `Nav.svelte` was mounted standalone on a throwaway route created outside the `(admin)`/`(customer)`/`(public)` route groups (bypassing the auth guard entirely), driven with a throwaway Playwright script, and both deleted afterward — same pattern as the Pickr bug hunt (see "Colour Picker (Pickr)" above). Confirmed via screenshots at 1280/1024/834/768/390px: the 1024px boundary behaves as intended, correct items and group labels render at every size, and outside-click-close works once there's real page content below the nav to click (the throwaway preview page's first test run gave a false negative here purely because it had no content below the nav to click into — not a real bug, confirmed by re-running with a taller viewport).
+
+---
+
+### Admin Settings Page — Componentised (Refinement Pass)
+
+`/admin/settings`'s single `+page.svelte` had grown to 1540 lines across six panels (Booking Preferences, Loyalty Points, Waitlist, Notifications, Display Settings, Branding), well past the ~150-line file guideline. Split into one component per panel under `$lib/components/admin/settings/` (`BookingPreferences.svelte`, `LoyaltyPoints.svelte`, `Waitlist.svelte`, `Notifications.svelte`, `DisplaySettings.svelte`, `Branding.svelte`), with `+page.svelte` reduced to the page header, the `?saved=1` toast effect, and six component tags wired to `data`/`form`.
+
+- **`Toggle.svelte` extracted to `$lib/components/ui/`** — the toggle-switch button (markup + ARIA + CSS) had been hand-rolled seven separate times across the one file (auto-accept, deposit, shop page, loyalty, waitlist, notifications, info panel). Pulled out as a shared primitive (`checked`, `disabled`, `label`, `onclick` props) alongside `Button`/`Input`/`Badge`, since — unlike the panel split itself — this eliminated real duplication rather than just relocating it.
+- **`LoyaltyPoints.svelte` deliberately kept as one large component**, not split further into a separate reward-tiers component, even though it's still the biggest of the six (earning-rules form + tier list + add-tier form). Decided together: fine to revisit later if it needs it, but not worth a seventh component pre-emptively.
+- **The "Tier emails: On/Off" status pill lost its live update, on purpose.** Before the split, the pill (on the Loyalty panel) and the toggle that drives it (on the Notifications panel) shared one page-level `$state` value, so flipping the toggle updated the pill instantly, before saving. Once the panels became independent components, each was given its own local state seeded from `data.preferences` instead of threading a `$bindable` between two sibling components through the parent. The pill now reads `preferences.notify_loyalty_tier_reached` directly and only changes after the Notifications form is actually saved and the page revalidates. Explicitly chosen over preserving the live sync — updating it before the save risked implying the change had already taken effect.
+- **`+page.server.ts` (8 actions, 483 lines) was deliberately left as one file, not split to match.** Discussed and rejected: SvelteKit requires every action for a route to live in that route's single `actions` export regardless, and none of the eight handlers share logic worth extracting — unlike the UI panels, there was no real duplication to eliminate, so splitting would only scatter the same code across more files. Documented trigger for revisiting: if a specific action starts branching heavily (the way `on-booking-updated` did before its JS-R1005 fix — see "Linting Rules"), extract *that* action into a helper function with a thin delegate left behind (matching the JS-0116 delegate pattern already documented), rather than splitting all eight pre-emptively.
+- **Verified via a throwaway route + Playwright**, same pattern as the Pickr and Admin Nav bug hunts: since `/admin/settings` is auth-guarded, the six components were mounted with mock data on a route outside the `(admin)`/`(customer)`/`(public)` groups, screenshotted in both default and toggled-off states, checked for console errors, then the route and script were deleted. `svelte-check` was also run before and after — the five components taking a `form` prop initially failed to typecheck because `ActionData` includes `null` (before any action has run) and each component's local form type didn't; fixed by widening each to `FormType | null`.
 
 ---
 
