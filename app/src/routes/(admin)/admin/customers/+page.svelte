@@ -26,7 +26,7 @@
 </script>
 
 <svelte:head>
-  <title>Customers — Snips Admin</title>
+  <title>Customers — Jottem Admin</title>
 </svelte:head>
 
 <div class="customers-page">

@@ -10,7 +10,7 @@ export const sendEmail = async (options: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from: "Snips <onboarding@resend.dev>",
+      from: "Jottem <onboarding@resend.dev>",
       ...options,
     }),
   });

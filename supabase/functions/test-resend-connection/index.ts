@@ -13,7 +13,7 @@ Deno.serve(async (req) => {
 
     await sendEmail({
       to: to_email,
-      subject: "Snips — Resend connection test",
+      subject: "Jottem — Resend connection test",
       html: "<p>Resend connection verified successfully.</p>",
     });
 

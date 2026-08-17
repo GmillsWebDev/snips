@@ -32,7 +32,7 @@
 				],
 			},
 		],
-		brand = 'Snips',
+		brand = 'Jottem',
 	}: {
 		links?: NavLink[]
 		groups?: NavGroup[]

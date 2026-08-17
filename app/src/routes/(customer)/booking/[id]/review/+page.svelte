@@ -13,7 +13,7 @@
 </script>
 
 <svelte:head>
-  <title>Leave a review — Snips</title>
+  <title>Leave a review — Jottem</title>
 </svelte:head>
 
 <div class="page">

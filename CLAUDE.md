@@ -1,4 +1,4 @@
-# CLAUDE.md — Snips Project Conventions
+# CLAUDE.md — Jottem Project Conventions
 
 This file instructs AI agents and coding assistants on the conventions, patterns and structure used in this project. Always follow these rules when generating or editing code.
 

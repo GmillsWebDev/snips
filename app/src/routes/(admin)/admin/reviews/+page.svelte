@@ -22,7 +22,7 @@
 </script>
 
 <svelte:head>
-  <title>Reviews — Snips Admin</title>
+  <title>Reviews — Jottem Admin</title>
 </svelte:head>
 
 <div class="reviews-page">

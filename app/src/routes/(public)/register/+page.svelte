@@ -8,14 +8,14 @@
 </script>
 
 <svelte:head>
-  <title>Create Account — Snips</title>
+  <title>Create Account — Jottem</title>
 </svelte:head>
 
 <div class="auth-page container">
   <div class="auth-card">
     <div class="auth-card__header">
       <h1>Create account</h1>
-      <p>Get started with Snips</p>
+      <p>Get started with Jottem</p>
     </div>
 
     {#if form?.error}

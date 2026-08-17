@@ -8,7 +8,7 @@
 </script>
 
 <svelte:head>
-  <title>Login — Snips</title>
+  <title>Login — Jottem</title>
 </svelte:head>
 
 <div class="auth-page container">

@@ -50,7 +50,7 @@
 </script>
 
 <svelte:head>
-  <title>Your Bookings — Snips</title>
+  <title>Your Bookings — Jottem</title>
 </svelte:head>
 
 <div class="dashboard">

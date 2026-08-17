@@ -28,7 +28,7 @@
 </script>
 
 <svelte:head>
-  <title>Shop Settings — Snips Admin</title>
+  <title>Shop Settings — Jottem Admin</title>
 </svelte:head>
 
 <div class="settings-page">
