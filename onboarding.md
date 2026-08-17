@@ -52,10 +52,12 @@ client to fill in themselves once they're logged in).
 
 - Supabase Dashboard access to the project (Authentication + SQL Editor)
 - Resend dashboard access, to double-check email delivery during go-live checks
-- Your current live/test site URL — bookings live at `<SITE_URL>/book/<slug>`.
-  At the time of writing this is the Netlify test domain
-  (`jottem.netlify.app`) — update this line once you're on a production
-  domain.
+- Your current live site URL — bookings live at `<SITE_URL>/book/<slug>`.
+  Production domain is `jottem.co.uk` (DNS managed via Netlify DNS,
+  registered through ecowebhosting.co.uk). Transactional email sends from
+  the dedicated subdomain `mail.jottem.co.uk` (SPF/DKIM/DMARC verified with
+  Resend) — never the apex domain, to keep sending reputation isolated from
+  the main site.
 
 ---
 

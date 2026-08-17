@@ -316,7 +316,7 @@ async function checkLoyaltyTierReached(ctx: NotificationContext, award: LoyaltyA
       .eq("id", booking.shop_id)
       .single();
 
-    const siteUrl = Deno.env.get("SITE_URL") ?? "https://jottem.netlify.app";
+    const siteUrl = Deno.env.get("SITE_URL") ?? "https://jottem.co.uk";
     const bookingUrl = `${siteUrl}/book/${shopData?.slug ?? ""}`;
 
     for (const tier of newlyUnlocked) {
