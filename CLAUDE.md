@@ -506,6 +506,16 @@ Section 8 is complete (8.1–8.10). Next up: 9+ (multi-barber expansion), plus a
 
 **Refinement pass (branch `feature/refinement-tidy-up`, ongoing):** working through already-built features for UI/UX and maintainability cleanups ahead of Section 9, rather than new build-checklist steps. First change: `/admin/settings` split from one 1540-line `+page.svelte` into six panel components — see "Admin Settings Page — Componentised (Refinement Pass)" below.
 
+**Go-live prep (same branch, 2026-08-17):** first real client onboarding is imminent (a friend, tolerant of rough edges). Renamed the whole platform "Snips" → "Jottem" and stood up the real production domain (`jottem.co.uk`) and a properly verified sending subdomain (`mail.jottem.co.uk`) for Resend. See "Production Domain & Email Setup — Go-Live Prep" below for full detail.
+
+### Next Session — Pick Up Here
+
+- [ ] **Place one real end-to-end booking** through `jottem.co.uk/book/<slug>` (confirm the friend's shop already exists first — check against `onboarding.md` if not). Confirm the confirmation email arrives from `mail.jottem.co.uk` with working links, and that accepting it in admin sends the "accepted" email correctly. This is the actual proof today's domain/email work holds together, not just that each piece verified in isolation.
+- [ ] Fix missing `favicon.png` — `app.html` references `%sveltekit.assets%/favicon.png`, but only an unused `favicon.svg` exists under `$lib/assets` (never copied to `static/`). Currently 404s.
+- [ ] Fix `RESEND_API_Key` casing in `app/.env.example` (line 9) — code reads `RESEND_API_KEY`; the mismatched casing means local env setup silently no-ops.
+- [ ] Investigate the unexplained `snips`-named secret sitting in `supabase secrets list` — predates this session, not yet traced to any code that reads it.
+- [ ] Optional/cosmetic, not necessary: mail-tester.com's automated checker can't verify a DMARC record applied via the parent domain (it's confirmed correctly configured and DKIM-aligned regardless — see below). Could duplicate the same record at `_dmarc.mail.jottem.co.uk` purely to stop that one tool's warning.
+
 ---
 
 ## Key Implementation Details
@@ -860,6 +870,42 @@ This project has **no CI** for Supabase — confirmed no `.github/` directory ex
 **Migration ledger can drift from reality.** `supabase migration list --linked` showed three local migrations with no matching remote entry (the waitlist partial-unique-index migration, the notification_log waitlist-columns migration, and the `expire-waitlist` cron migration) even though all three were genuinely already live — each had been applied via a `db query --linked`/Dashboard SQL Editor workaround after `db push` failed on a stale cached DB password, which never updates the migration tracking table the way `db push` itself would. Fixed via `supabase migration repair --status applied <version> --linked` for all three, without re-running any SQL. Left unfixed, a future `db push` would try to reapply migrations whose changes already exist. The underlying cause (stale cached DB password from `supabase link`) is still unresolved — re-running `supabase link` should refresh it so `db push` works normally again, rather than continuing to route around it with manual application + ledger repair.
 
 **Recommended fix, not yet built:** a GitHub Actions workflow that redeploys all edge functions on merge to `main`. Deploys are cheap and idempotent, so redeploying unchanged functions isn't a real cost, and it removes the "which functions did this PR touch" judgment call entirely.
+
+---
+
+### Production Domain & Email Setup — Go-Live Prep (2026-08-17)
+
+First real client onboarding (a friend, tolerant of rough edges) triggered a same-day platform rename plus the actual go-live domain/email setup — done step by step, live, against the real DNS/Resend/Supabase infrastructure rather than planned in the abstract.
+
+**Rename — "Snips" → "Jottem":** ~37 files changed — every page `<title>`, `Nav.svelte`'s `brand` default, the landing page h1, all 8 email templates' header wordmark (`_templates/*.ts`), `sendEmail.ts`, the legacy `_shared/brevo.ts` stub, `send-guest-booking-link`, `test-resend-connection`'s test subject, plus `CLAUDE.md`'s own title and `README.md` (previously a garbled UTF-16 artifact from an early `echo`-to-file command — replaced with real content). Deliberately left the demo/dev seed SQL files alone (`seed.sql`, `seed_june_demo*.sql`, `seed_july22_waitlist_test.sql`, etc.) — they name a *fake test shop* `'Snips Barbershop'` / slug `snips-test`, which is fixture data, not platform branding, and renaming it would have no functional benefit. Also fixed an unrelated `supabase/config.toml` deprecation warning while in there: `[inbucket]` → `[local_smtp]` (Supabase CLI renamed the section; same `enabled`/`port` keys).
+
+**Domain:** `jottem.co.uk` purchased through ecowebhosting.co.uk, then **nameservers switched to Netlify DNS** — confirmed via `nslookup -type=NS jottem.co.uk`, which resolves to `dns{1-4}.p05.nsone.net` (NS1, Netlify's DNS provider). This means ecowebhosting now only holds the registration; every actual DNS record — including all the email ones below — lives in the Netlify dashboard, not at the registrar. Netlify custom domain wired up and confirmed serving the landing page at the apex before touching email.
+
+**Email — dedicated sending subdomain, not the apex domain:** Resend domain registered as `mail.jottem.co.uk`, deliberately not the bare `jottem.co.uk`. Two reasons: it isolates sending reputation (a future spam-complaint spike or blocklisting on the mail subdomain can't touch anything else on the domain), and it matches this app's actual architecture — every client shop's transactional email currently goes out under one shared platform sending identity ("Jottem"), not the individual shop's own name (`shopName` only ever appears in the email body, never the envelope `From`) — so all clients' sending volume is pooled onto this one subdomain's reputation by design.
+
+DNS records, all independently confirmed via `nslookup` rather than just trusting Resend's own "Verified" badge (which only proves the records exist, not that a real inbox provider accepts them):
+
+| Record | Host | Value |
+|---|---|---|
+| SPF | `send.mail.jottem.co.uk` (TXT) | `v=spf1 include:amazonses.com ~all` |
+| MX | `send.mail.jottem.co.uk` | `feedback-smtp.eu-west-1.amazonses.com`, priority 10 |
+| DKIM | `resend._domainkey.mail.jottem.co.uk` (TXT) | RSA public key, selector `resend` |
+| DMARC | `_dmarc.jottem.co.uk` (TXT — **at the organizational root**, not the subdomain) | `v=DMARC1; p=none;` |
+
+DMARC deliberately sits once at the org root rather than being duplicated on the subdomain — DMARC lookups walk up to the organizational domain per RFC 7489 when a subdomain has no override of its own, so this one record already covers `mail.jottem.co.uk`. Started at `p=none` (monitor-only) rather than an enforcing policy, to watch for problems before tightening later.
+
+`sendEmail.ts`'s `from` changed from the Resend sandbox address (`onboarding@resend.dev` — a domain shared across every Resend trial account, fine for dev, unsuitable for anything real) to `"Jottem <bookings@mail.jottem.co.uk>"`.
+
+**Verified for real via mail-tester.com**, not just DNS lookups: **10/10**, with two amber flags on the report — both non-issues, worth remembering so they aren't re-investigated as bugs later:
+
+- *"Could not verify DMARC record"* — mail-tester's own checker admits it can't confidently validate a DMARC record applied via the parent domain (a limitation of their tool, not a real gap — see the RFC 7489 note above). The report's own "Verification details" actually confirm it's working: `dmarc=none (p=none dis=none) header.from=mail.jottem.co.uk` (DMARC was evaluated and the policy read correctly — `dmarc=none` here means "policy is `p=none`", not "no record found") plus `dkim=pass` **aligned** (`header.d=mail.jottem.co.uk` matches `header.from`). Aligned DKIM alone is sufficient for DMARC to pass, so this would already pass cleanly under an enforcing policy today.
+- *Missing `List-Unsubscribe` header* — only a real requirement for bulk/marketing email under CAN-SPAM-style rules. Every email this app sends (confirmation, accepted/rejected/cancelled, reminder, review invite, waitlist, loyalty tier) is transactional, triggered by a specific booking/customer action, and already has its real equivalent: `customer_notification_preferences` (`email_confirmations`/`email_reminders`), checked before every send. Would only become a genuine requirement if real marketing sends are ever added.
+
+**`PUBLIC_APP_URL` / `SITE_URL` repointed to the real domain:** both Supabase secrets set to `https://jottem.co.uk`. Along the way, discovered `SITE_URL` had never actually been set as a secret at all — `on-booking-updated` and `_shared/notifyWaitlist.ts` had been silently running on their hardcoded `https://jottem.netlify.app` fallback literal this whole time (from an earlier session's domain-rename-for-testing pass). Updated both fallback literals in code too, for hygiene, in case the secret is ever unset again. Worth remembering: secret changes take effect immediately at runtime (`Deno.env.get`, no redeploy needed) — only the code-literal change actually required one.
+
+**Redeployed twice** across this work (once for the rename, once for the from-address change) — every function importing `_shared/sendEmail.ts` or `_templates/*.ts`, per the deployment hygiene rule above: `on-booking-created`, `on-booking-updated`, `send-reminders`, `expire-waitlist`, `send-guest-booking-link`, `test-resend-connection`.
+
+**Still open — see "Next Session — Pick Up Here" above.**
 
 ---
 

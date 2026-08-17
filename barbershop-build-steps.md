@@ -86,6 +86,11 @@
 UI/UX and maintainability passes over already-built features, run alongside — not instead of — the numbered build steps below.
 
 - [x] Admin settings page (`/admin/settings`) split from one 1540-line `+page.svelte` into six panel components (`BookingPreferences`, `LoyaltyPoints`, `Waitlist`, `Notifications`, `DisplaySettings`, `Branding`) under `$lib/components/admin/settings/`, plus a new shared `Toggle.svelte` primitive that replaced seven duplicated toggle-switch instances. `+page.server.ts` intentionally left as one file. See CLAUDE.md "Admin Settings Page — Componentised (Refinement Pass)" for full detail.
+- [x] Platform renamed "Snips" → "Jottem" (~37 files: page titles, admin nav brand, landing copy, all 8 email template headers, `CLAUDE.md`/`README.md`), and go-live domain/email setup for the first real client: `jottem.co.uk` purchased and DNS delegated to Netlify, dedicated Resend sending subdomain `mail.jottem.co.uk` with verified SPF/DKIM/DMARC (10/10 mail-tester score), `PUBLIC_APP_URL`/`SITE_URL` repointed from the old Netlify test domain to the real domain. See CLAUDE.md "Production Domain & Email Setup — Go-Live Prep" for full detail.
+- [ ] Place one real end-to-end booking through `jottem.co.uk/book/<slug>` to prove the domain + email setup holds together (confirmation email from `mail.jottem.co.uk`, working links, accept flow) — **next session, first thing**
+- [ ] Fix missing `favicon.png` (referenced in `app.html`, never added to `static/`)
+- [ ] Fix `RESEND_API_Key` casing in `app/.env.example` (should be `RESEND_API_KEY`)
+- [ ] Investigate the unexplained `snips`-named secret in `supabase secrets list`
 
 ---
 
