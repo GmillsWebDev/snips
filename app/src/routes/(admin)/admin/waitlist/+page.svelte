@@ -97,7 +97,7 @@
 </script>
 
 <svelte:head>
-  <title>Waitlist — Snips Admin</title>
+  <title>Waitlist — Jottem Admin</title>
 </svelte:head>
 
 <div class="wl-page">

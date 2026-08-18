@@ -1,4 +1,5 @@
 import { sendEmail } from "../_shared/sendEmail.ts";
+import { captureError } from "../_shared/sentry.ts";
 
 Deno.serve(async (req) => {
   try {
@@ -13,7 +14,7 @@ Deno.serve(async (req) => {
 
     await sendEmail({
       to: to_email,
-      subject: "Snips — Resend connection test",
+      subject: "Jottem — Resend connection test",
       html: "<p>Resend connection verified successfully.</p>",
     });
 
@@ -21,6 +22,7 @@ Deno.serve(async (req) => {
       headers: { "Content-Type": "application/json" },
     });
   } catch (err) {
+    await captureError(err, { function: "test-resend-connection" });
     return new Response(
       JSON.stringify({ success: false, error: err.message }),
       { status: 500, headers: { "Content-Type": "application/json" } }

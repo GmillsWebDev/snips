@@ -41,7 +41,7 @@
 </script>
 
 <svelte:head>
-  <title>Services — Snips Admin</title>
+  <title>Services — Jottem Admin</title>
 </svelte:head>
 
 <div class="services-page">

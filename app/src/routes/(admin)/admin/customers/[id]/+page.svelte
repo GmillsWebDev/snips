@@ -23,7 +23,7 @@
 </script>
 
 <svelte:head>
-  <title>{data.customer.firstName} {data.customer.lastName} — Snips Admin</title>
+  <title>{data.customer.firstName} {data.customer.lastName} — Jottem Admin</title>
 </svelte:head>
 
 <div class="detail-page">

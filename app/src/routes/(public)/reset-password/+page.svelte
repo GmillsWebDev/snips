@@ -8,7 +8,7 @@
 </script>
 
 <svelte:head>
-  <title>Set New Password — Snips</title>
+  <title>Set New Password — Jottem</title>
 </svelte:head>
 
 <div class="auth-page container">

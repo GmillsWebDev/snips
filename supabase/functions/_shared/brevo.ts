@@ -17,7 +17,7 @@ export const sendEmail = async (options: SendEmailOptions) => {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      sender: { name: "Snips", email: "noreply@yourdomain.com" },
+      sender: { name: "Jottem", email: "noreply@yourdomain.com" },
       ...options,
     }),
   });

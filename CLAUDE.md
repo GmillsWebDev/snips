@@ -1,4 +1,4 @@
-# CLAUDE.md — Snips Project Conventions
+# CLAUDE.md — Jottem Project Conventions
 
 This file instructs AI agents and coding assistants on the conventions, patterns and structure used in this project. Always follow these rules when generating or editing code.
 
@@ -12,9 +12,9 @@ snips/
     src/
       lib/
         components/
-          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent)
+          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent, Toggle)
           booking/            ← Booking flow specific components
-          admin/              ← Admin dashboard specific components (ColourRow)
+          admin/              ← Admin dashboard specific components (ColourRow, settings/ — BookingPreferences, LoyaltyPoints, Waitlist, Notifications, DisplaySettings, Branding)
           charts/             ← Reusable Chart.js chart components (LineChart, BarChart, RingChart)
           landing/            ← Marketing / landing page components (Hero, Nav, Footer, Button)
           layout/             ← App shell components (Nav — shared admin nav)
@@ -407,8 +407,8 @@ const d = new Date(`${endDate}T23:59:59`)
 const d = new Date(endDate + 'T23:59:59')
 ```
 
-### Don't mark shorthand action delegates as `async`
-When a form action just delegates to another async function, omit `async` — the wrapper itself has no `await` and triggers JS-0116:
+### Don't mark a function `async` if it has no top-level `await` (JS-0116)
+The most common shape is a shorthand action delegate — omit `async` when the wrapper itself has no `await`:
 
 ```typescript
 // ✅ Correct
@@ -418,8 +418,63 @@ createFoo: ({ request, locals }) => runCreateFoo(request, locals, false),
 createFoo: async ({ request, locals }) => runCreateFoo(request, locals, false),
 ```
 
+**Gotcha:** this also fires when the only `await`s are inside a *nested* function — the outer function still has none of its own. Found in `hooks.server.ts`'s `supabaseHandle`, which was `async` but its only `await` calls lived inside `event.locals.safeGetSession`, a separate async closure defined inside it:
+
+```typescript
+// ❌ Wrong — triggers JS-0116, even though the file clearly has awaits in it
+const supabaseHandle: Handle = async ({ event, resolve }) => {
+  event.locals.safeGetSession = async () => {
+    const { data } = await event.locals.supabase.auth.getSession() // await lives here...
+    return data
+  }
+  return resolve(event) // ...not here, so the outer function has none of its own
+}
+
+// ✅ Correct — resolve() already returns a Promise, so `return`ing it directly works fine without async/await
+const supabaseHandle: Handle = ({ event, resolve }) => {
+  event.locals.safeGetSession = async () => {
+    const { data } = await event.locals.supabase.auth.getSession()
+    return data
+  }
+  return resolve(event)
+}
+```
+
+### Use named imports, not `import * as X` (JS-C1003)
+Import the specific functions/values actually used instead of a namespace import — applies in Edge Functions too, not just app code:
+
+```typescript
+// ✅ Correct
+import { init, captureException, flush } from "npm:@sentry/deno@^8";
+init({ dsn, ... });
+
+// ❌ Wrong — triggers JS-C1003
+import * as Sentry from "npm:@sentry/deno@^8";
+Sentry.init({ dsn, ... });
+```
+
+**Gotcha:** watch for naming collisions when a local helper wants the same name as an import — alias the import rather than the local one, since the local name is usually more meaningful in context. `_shared/sentry.ts`'s own local `init()` wrapper collided with the SDK's own `init` export; fixed by aliasing the import (`import { init as sentryInit, ... }`) and keeping the local wrapper named `init`.
+
 ### Keep cyclomatic complexity low (JS-R1005)
 Functions with many branches (> ~15 decision points) are flagged as very-high risk. When an action handler grows complex, split it: one function for auth + validation + lookup, separate helpers for each logical path (e.g. `applySingleUpdate` / `applyFutureUpdate`). The dispatcher stays simple; each helper handles one case.
+
+### No explicit `any` (JS-0323)
+Define a proper `interface`/`type` instead of annotating with `any` — this applies in Edge Functions too, not just app code:
+
+```typescript
+// ✅ Correct
+interface BookingWebhookRecord {
+  id: string
+  status: string
+  customer_id: string
+}
+function handle(booking: BookingWebhookRecord) { ... }
+
+// ❌ Wrong — triggers JS-0323
+function handle(booking: any) { ... }
+```
+
+**Gotcha:** `// deno-lint-ignore no-explicit-any` does **not** suppress this. The automated PR checker is a separate linter (DeepSource) from Deno's own — a deno-lint pragma has no effect on it. Found in `on-booking-updated/index.ts`, which had six `any` usages each wrapped in a `deno-lint-ignore` comment that did nothing to stop the PR checker flagging them; fixed by replacing them with real interfaces (`BookingWebhookRecord`, `FullBooking`, `LoyaltyTier`) and a bare `SupabaseClient` (no `<any, any, any>` generic args).
 
 ---
 
@@ -438,7 +493,9 @@ Functions with many branches (> ~15 decision points) are flagged as very-high ri
 - ❌ Do not destructure `data` from `$props()` in page components — reference `data.x` directly so same-route navigations re-render correctly
 - ❌ Do not call bare `redirect()` — always `return redirect(...)` (JS-0045)
 - ❌ Do not use `+` for string interpolation — always use template literals (JS-0246)
-- ❌ Do not mark shorthand action delegates `async` if the wrapper has no `await` (JS-0116)
+- ❌ Do not mark a function `async` if it has no top-level `await` of its own — including when the only `await`s are inside a nested closure (JS-0116)
+- ❌ Do not use `import * as X` — import the specific named exports actually used (JS-C1003)
+- ❌ Do not use `any` type annotations — define a proper interface/type instead. A `deno-lint-ignore no-explicit-any` comment does not suppress this in the PR checker (JS-0323)
 - ❌ Do not change `?.` accessors to `[0]?.` on Supabase join fields to fix TypeScript errors — this breaks many-to-one joins at runtime. Add `as unknown as T | null` casts instead (see "Supabase TypeScript Join Types" section)
 - ❌ Do not use `email_enabled` as a column name on `customer_notification_preferences` — the correct columns are `email_confirmations` and `email_reminders`
 
@@ -479,10 +536,23 @@ Steps completed through build checklist:
 - [x] 8.7 Waitlist feature end-to-end — admin settings toggle + mode, customer join flow on the booking page, customer dashboard view (with "Book now" button), `notifyWaitlist` shared helper wired into `on-booking-updated` on cancel/reject, full `notified`↔`booked` status lifecycle, admin management page (`/admin/waitlist`), and the `expire-waitlist` daily cron. Also fixed a real, separate bug in `get-available-slots`' slot-finding algorithm found while testing this. See "Waitlist (Step 8.7)" below for full details, including the deployment, algorithm, and data gotchas hit along the way.
 - [x] 8.8 Mobile-optimised colour picker for branding settings — native `<input type="color">` replaced with Pickr (nano theme) in `ColourRow.svelte`. See "Colour Picker (Pickr)" below.
 - [x] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel — `loyaltyTierReached.ts` template, `/admin/settings` "Notifications" section (with SMS/WhatsApp `ComingSoon` placeholders and a status pill on the Loyalty Points panel), and the actual `on-booking-updated` tier-crossing check. Also fixed two bugs found along the way: `reviewInvite`'s dead `/review/{id}` link, and the never-wired `notification_log.brevo_message_id` (renamed to `resend_message_id` and now populated). See "Loyalty Tier–Reached Notification (Step 8.9)" and "Resend Message ID Tracking" below.
+- [x] 8.10 Admin nav condensed into grouped dropdowns ("Insights": Analytics/Reviews; "Manage": Discount Codes/Services/Schedule/Blocked Slots/Settings) + responsive mobile hamburger menu at a single `1024px` breakpoint. See "Admin Nav — Grouped Dropdowns & Mobile Menu (Step 8.10)" below.
 - [ ] 9+ — Multi-barber expansion
 - [ ] 10+ — Payments (Stripe)
 
-Section 8 is complete (8.1–8.9). Next up: 9+ (multi-barber expansion), plus a deferred admin "manual add to waitlist" enhancement raised but not scheduled.
+Section 8 is complete (8.1–8.10). Next up: 9+ (multi-barber expansion), plus a deferred admin "manual add to waitlist" enhancement raised but not scheduled.
+
+**Refinement pass (branch `feature/refinement-tidy-up`, ongoing):** working through already-built features for UI/UX and maintainability cleanups ahead of Section 9, rather than new build-checklist steps. First change: `/admin/settings` split from one 1540-line `+page.svelte` into six panel components — see "Admin Settings Page — Componentised (Refinement Pass)" below.
+
+**Go-live prep (same branch, 2026-08-17 → 2026-08-18):** first real client onboarding is imminent (a friend, tolerant of rough edges). Renamed the whole platform "Snips" → "Jottem", stood up the real production domain (`jottem.co.uk`) and a properly verified sending subdomain (`mail.jottem.co.uk`) for Resend, added analytics (Google Analytics + Contentsquare), wired Sentry error monitoring across both the app and every edge function, and replaced the placeholder `robots.txt` with a real one plus a dynamically-generated `sitemap.xml`. See "Production Domain & Email Setup — Go-Live Prep" and "Error Monitoring — Sentry (Go-Live Prep)" below for full detail.
+
+### Next Session — Pick Up Here
+
+- [ ] **Place one real end-to-end booking** through `jottem.co.uk/book/<slug>` (confirm the friend's shop already exists first — check against `onboarding.md` if not). Confirm the confirmation email arrives from `mail.jottem.co.uk` with working links, and that accepting it in admin sends the "accepted" email correctly. This is the actual proof the domain/email work holds together, not just that each piece verified in isolation.
+- [ ] **Decide whether the `snips-test` demo shop should still be `is_active = true`.** Found live while testing the new `sitemap.xml` against real data — it's the seed/demo shop from `supabase/seed.sql`, and being active means it's now publicly bookable and shows up in the sitemap for indexing. May be intentional (real client data reusing the slug) or leftover seed data that shouldn't be public before go-live.
+- [ ] Fix missing `favicon.png` — `app.html` references `%sveltekit.assets%/favicon.png`, but only an unused `favicon.svg` exists under `$lib/assets` (never copied to `static/`). Currently 404s.
+- [ ] Investigate the unexplained `snips`-named secret sitting in `supabase secrets list` — predates this session, not yet traced to any code that reads it.
+- [ ] **Google Postmaster Tools domain verification is failing** — clicking "Add domain" shows a brief error toast that vanishes before it can be read, for both `jottem.co.uk` and `mail.jottem.co.uk`, reproduced under 2 separate personal Google accounts (one with an existing GA account linked), in incognito (rules out extensions/cookies). Network tab shows no failing request for the add-domain action itself — only unrelated Google page telemetry (a GA4 beacon, and a 403 from `feedback-pa.clients6.google.com`, Google's internal survey-prompt API, itself unrelated and not fixable on our end). No incident listed on the Google Workspace status dashboard, though it doesn't necessarily cover Postmaster Tools specifically. Parked — retry another day, or raise with Google support if it persists. **DMARC reporting itself is not blocked by this** — `rua=mailto:info@jottem.co.uk` is already live on `_dmarc.mail.jottem.co.uk` (see below), so aggregate reports will flow regardless of whether Postmaster Tools ever verifies.
 
 ---
 
@@ -531,8 +601,8 @@ The `create_shop_defaults()` trigger seeds all four columns. The admin settings 
 
 ### Shop Settings UI
 
-- Lives at a single `/admin/settings` page (not sub-routes), with three sections: Booking Preferences, Display Settings (all coming-soon), and Branding
-- Server actions: `?/updatePreferences` (validates `booking_window_days` 1–365 and `buffer_minutes` 0–120) and `?/updateBranding` (validates all four hex colours, normalises 3→6 digit)
+- Lives at a single `/admin/settings` page (not sub-routes), with six panels: Booking Preferences, Loyalty Points, Waitlist, Notifications, Display Settings (all coming-soon), and Branding. Each panel is its own component under `$lib/components/admin/settings/` — see "Admin Settings Page — Componentised (Refinement Pass)" below for the split and the trade-offs it involved
+- Server actions: `?/updatePreferences` (validates `booking_window_days` 1–365 and `buffer_minutes` 0–120) and `?/updateBranding` (validates all four hex colours, normalises 3→6 digit) — plus `?/updateLoyalty`, `?/updateWaitlist`, `?/updateNotifications`, `?/addTier`, `?/toggleTier`, `?/deleteTier`, all still in the one `+page.server.ts` (see below)
 - Success redirects to `?saved=1`; page detects the param, sets `showToast`, calls `goto(..., { replaceState: true })` to strip it, and auto-dismisses after 5 s — this is the standard toast pattern for form actions across the admin
 - `ColourRow.svelte` (`$lib/components/admin/`) — reusable colour row: colour picker + `#` + hex text input, bidirectionally synced via `$bindable` props (`pickerValue` and `hexValue`)
 - `ComingSoon.svelte` (`$lib/components/ui/`) — small pill badge for unbuilt features; renders inline in labels
@@ -790,6 +860,43 @@ Built in three separate passes in the same session: the email template, the admi
 
 ---
 
+### Admin Nav — Grouped Dropdowns & Mobile Menu (Step 8.10)
+
+`Nav.svelte` (`$lib/components/layout/`) — the shared admin nav — had grown to 12 flat top-level links (`Dashboard`, `Bookings`, `Waitlist`, `Customers`, `Discount Codes`, `Calendar`, `Analytics`, `Reviews`, `Services`, `Schedule`, `Blocked Slots`, `Settings`) and had no mobile layout at all. Condensed to 5 top-level links + two grouped dropdowns, plus a responsive mobile menu.
+
+**Grouping choice — frequency of use, not alphabetical or by feature area:**
+- Kept top-level: `Dashboard`, `Bookings`, `Waitlist`, `Customers`, `Calendar` — all checked multiple times a day during normal shop operation.
+- Grouped under **Insights**: `Analytics`, `Reviews` — reporting/read-only pages.
+- Grouped under **Manage**: `Discount Codes`, `Services`, `Schedule`, `Blocked Slots`, `Settings` — low-frequency setup/configuration pages.
+- Deliberately did **not** try to group any of the five kept top-level items further — they're all daily-use operational pages; hiding any of them behind a dropdown would trade constant friction for a decluttering benefit that isn't needed at 5 items.
+
+**Generalized `groups` prop, built incrementally:** the first dropdown (`Manage`) shipped with one-off `manageOpen`/`manageEl`/`manageLinks` state. When a second dropdown (`Insights`) was requested, generalized to a single `groups: { label: string; links: NavLink[] }[]` prop with one `openGroup: string | null` state value, rather than duplicating the open/close state a second time. `isGroupActive(group)` highlights a dropdown trigger whenever the current route matches any of its child links, independent of whether the dropdown is currently open.
+
+**Outside-click-to-close simplified to a single nav-scoped check:** initially each dropdown tracked its own `<li>` ref in a `Record<string, HTMLLIElement | null>` (matching the "non-reactive DOM refs in loops" pattern used elsewhere — e.g. `formRefs` in other admin pages) to detect clicks outside *that specific* dropdown. Once generalized, replaced with a single `bind:this` on the outer `<nav>` itself (`navEl`) — since a dropdown's own trigger button already decides whether to open/close/switch via its own `onclick` (which runs before the window-level click handler in the bubble order), the window handler only needs to ask "was this click inside the nav at all." Trade-off: clicking blank nav chrome (e.g. the brand text) no longer closes an open dropdown — only a genuinely outside click or a route change does. Accepted as reasonable UX and confirmed live; switching directly between `Insights` and `Manage` (no intermediate outside click) also verified to work correctly, since each trigger's own `onclick` sets `openGroup` before the window handler ever inspects it.
+
+**Mobile hamburger menu — single `1024px` breakpoint, not a narrower "phone-only" width:** measured the actual desktop nav's rendered width (brand + 5 links + 2 dropdown triggers ≈ 720px at default sizing) against `navContainer`'s width formula (`calc(100% - 4rem)`, capped at `--max-width-container`). At common tablet-portrait sizes (768–834px, e.g. iPad portrait), that only leaves ~700–770px — right at or below the edge of wrapping/overflowing. Landscape tablets (1024px+) have comfortable headroom. Chose a single `max-width: 1024px` breakpoint rather than maintaining a separate, likely-untested "tablet" tier between full desktop nav and hamburger.
+
+**Mobile menu implementation:**
+- Flattens both groups into one scrollable list: the 5 top-level links first, then each group's label rendered as a muted, uppercase, non-interactive row (`INSIGHTS`, `MANAGE`) with its links indented underneath — reuses the exact same `groups` data the desktop dropdowns render from, so there's one source of truth for nav structure, not a second hand-maintained mobile link list.
+- Rendered as a `position: absolute` overlay panel anchored to `.nav` (already `position: sticky`, which is a valid containing block for absolutely-positioned descendants) rather than letting the nav bar grow to fit the open menu inline. This meant **zero changes** to the pre-existing desktop `.nav`/`.navContainer`/`.admin-nav__links` CSS — an earlier draft restructured that CSS (moving padding/margin from `.nav` to `.navContainer`) to make room for the mobile menu inline, and was reverted once the overlay approach (matching the pattern the desktop dropdown menus already use) turned out to need no changes to working desktop layout at all.
+- Same `$effect`/`handleWindowClick` mechanism used for the desktop dropdowns also closes the mobile menu (on route change or an outside click).
+
+**Verification:** admin routes are auth-guarded (`(admin)/+layout.server.ts`), so rather than fabricate login credentials, `Nav.svelte` was mounted standalone on a throwaway route created outside the `(admin)`/`(customer)`/`(public)` route groups (bypassing the auth guard entirely), driven with a throwaway Playwright script, and both deleted afterward — same pattern as the Pickr bug hunt (see "Colour Picker (Pickr)" above). Confirmed via screenshots at 1280/1024/834/768/390px: the 1024px boundary behaves as intended, correct items and group labels render at every size, and outside-click-close works once there's real page content below the nav to click (the throwaway preview page's first test run gave a false negative here purely because it had no content below the nav to click into — not a real bug, confirmed by re-running with a taller viewport).
+
+---
+
+### Admin Settings Page — Componentised (Refinement Pass)
+
+`/admin/settings`'s single `+page.svelte` had grown to 1540 lines across six panels (Booking Preferences, Loyalty Points, Waitlist, Notifications, Display Settings, Branding), well past the ~150-line file guideline. Split into one component per panel under `$lib/components/admin/settings/` (`BookingPreferences.svelte`, `LoyaltyPoints.svelte`, `Waitlist.svelte`, `Notifications.svelte`, `DisplaySettings.svelte`, `Branding.svelte`), with `+page.svelte` reduced to the page header, the `?saved=1` toast effect, and six component tags wired to `data`/`form`.
+
+- **`Toggle.svelte` extracted to `$lib/components/ui/`** — the toggle-switch button (markup + ARIA + CSS) had been hand-rolled seven separate times across the one file (auto-accept, deposit, shop page, loyalty, waitlist, notifications, info panel). Pulled out as a shared primitive (`checked`, `disabled`, `label`, `onclick` props) alongside `Button`/`Input`/`Badge`, since — unlike the panel split itself — this eliminated real duplication rather than just relocating it.
+- **`LoyaltyPoints.svelte` deliberately kept as one large component**, not split further into a separate reward-tiers component, even though it's still the biggest of the six (earning-rules form + tier list + add-tier form). Decided together: fine to revisit later if it needs it, but not worth a seventh component pre-emptively.
+- **The "Tier emails: On/Off" status pill lost its live update, on purpose.** Before the split, the pill (on the Loyalty panel) and the toggle that drives it (on the Notifications panel) shared one page-level `$state` value, so flipping the toggle updated the pill instantly, before saving. Once the panels became independent components, each was given its own local state seeded from `data.preferences` instead of threading a `$bindable` between two sibling components through the parent. The pill now reads `preferences.notify_loyalty_tier_reached` directly and only changes after the Notifications form is actually saved and the page revalidates. Explicitly chosen over preserving the live sync — updating it before the save risked implying the change had already taken effect.
+- **`+page.server.ts` (8 actions, 483 lines) was deliberately left as one file, not split to match.** Discussed and rejected: SvelteKit requires every action for a route to live in that route's single `actions` export regardless, and none of the eight handlers share logic worth extracting — unlike the UI panels, there was no real duplication to eliminate, so splitting would only scatter the same code across more files. Documented trigger for revisiting: if a specific action starts branching heavily (the way `on-booking-updated` did before its JS-R1005 fix — see "Linting Rules"), extract *that* action into a helper function with a thin delegate left behind (matching the JS-0116 delegate pattern already documented), rather than splitting all eight pre-emptively.
+- **Verified via a throwaway route + Playwright**, same pattern as the Pickr and Admin Nav bug hunts: since `/admin/settings` is auth-guarded, the six components were mounted with mock data on a route outside the `(admin)`/`(customer)`/`(public)` groups, screenshotted in both default and toggled-off states, checked for console errors, then the route and script were deleted. `svelte-check` was also run before and after — the five components taking a `form` prop initially failed to typecheck because `ActionData` includes `null` (before any action has run) and each component's local form type didn't; fixed by widening each to `FormType | null`.
+
+---
+
 ### Edge Function & Migration Deployment Hygiene
 
 This project has **no CI** for Supabase — confirmed no `.github/` directory exists at all. Netlify auto-deploys the frontend on every push, but edge function deploys (`supabase functions deploy <name>`) and migration pushes (`supabase db push`) are both manual steps, easy to forget after a merge. Every staleness incident found across sessions traces back to this: fix committed → PR merges → nobody runs the deploy/push command.
@@ -801,6 +908,76 @@ This project has **no CI** for Supabase — confirmed no `.github/` directory ex
 **Migration ledger can drift from reality.** `supabase migration list --linked` showed three local migrations with no matching remote entry (the waitlist partial-unique-index migration, the notification_log waitlist-columns migration, and the `expire-waitlist` cron migration) even though all three were genuinely already live — each had been applied via a `db query --linked`/Dashboard SQL Editor workaround after `db push` failed on a stale cached DB password, which never updates the migration tracking table the way `db push` itself would. Fixed via `supabase migration repair --status applied <version> --linked` for all three, without re-running any SQL. Left unfixed, a future `db push` would try to reapply migrations whose changes already exist. The underlying cause (stale cached DB password from `supabase link`) is still unresolved — re-running `supabase link` should refresh it so `db push` works normally again, rather than continuing to route around it with manual application + ledger repair.
 
 **Recommended fix, not yet built:** a GitHub Actions workflow that redeploys all edge functions on merge to `main`. Deploys are cheap and idempotent, so redeploying unchanged functions isn't a real cost, and it removes the "which functions did this PR touch" judgment call entirely.
+
+---
+
+### Production Domain & Email Setup — Go-Live Prep (2026-08-17)
+
+First real client onboarding (a friend, tolerant of rough edges) triggered a same-day platform rename plus the actual go-live domain/email setup — done step by step, live, against the real DNS/Resend/Supabase infrastructure rather than planned in the abstract.
+
+**Rename — "Snips" → "Jottem":** ~37 files changed — every page `<title>`, `Nav.svelte`'s `brand` default, the landing page h1, all 8 email templates' header wordmark (`_templates/*.ts`), `sendEmail.ts`, the legacy `_shared/brevo.ts` stub, `send-guest-booking-link`, `test-resend-connection`'s test subject, plus `CLAUDE.md`'s own title and `README.md` (previously a garbled UTF-16 artifact from an early `echo`-to-file command — replaced with real content). Deliberately left the demo/dev seed SQL files alone (`seed.sql`, `seed_june_demo*.sql`, `seed_july22_waitlist_test.sql`, etc.) — they name a *fake test shop* `'Snips Barbershop'` / slug `snips-test`, which is fixture data, not platform branding, and renaming it would have no functional benefit. Also fixed an unrelated `supabase/config.toml` deprecation warning while in there: `[inbucket]` → `[local_smtp]` (Supabase CLI renamed the section; same `enabled`/`port` keys).
+
+**Domain:** `jottem.co.uk` purchased through ecowebhosting.co.uk, then **nameservers switched to Netlify DNS** — confirmed via `nslookup -type=NS jottem.co.uk`, which resolves to `dns{1-4}.p05.nsone.net` (NS1, Netlify's DNS provider). This means ecowebhosting now only holds the registration; every actual DNS record — including all the email ones below — lives in the Netlify dashboard, not at the registrar. Netlify custom domain wired up and confirmed serving the landing page at the apex before touching email.
+
+**Email — dedicated sending subdomain, not the apex domain:** Resend domain registered as `mail.jottem.co.uk`, deliberately not the bare `jottem.co.uk`. Two reasons: it isolates sending reputation (a future spam-complaint spike or blocklisting on the mail subdomain can't touch anything else on the domain), and it matches this app's actual architecture — every client shop's transactional email currently goes out under one shared platform sending identity ("Jottem"), not the individual shop's own name (`shopName` only ever appears in the email body, never the envelope `From`) — so all clients' sending volume is pooled onto this one subdomain's reputation by design.
+
+DNS records, all independently confirmed via `nslookup` rather than just trusting Resend's own "Verified" badge (which only proves the records exist, not that a real inbox provider accepts them):
+
+| Record | Host | Value |
+|---|---|---|
+| SPF | `send.mail.jottem.co.uk` (TXT) | `v=spf1 include:amazonses.com ~all` |
+| MX | `send.mail.jottem.co.uk` | `feedback-smtp.eu-west-1.amazonses.com`, priority 10 |
+| DKIM | `resend._domainkey.mail.jottem.co.uk` (TXT) | RSA public key, selector `resend` |
+| DMARC | `_dmarc.jottem.co.uk` (TXT — **at the organizational root**, not the subdomain) | `v=DMARC1; p=none;` |
+
+DMARC deliberately sits once at the org root rather than being duplicated on the subdomain — DMARC lookups walk up to the organizational domain per RFC 7489 when a subdomain has no override of its own, so this one record already covers `mail.jottem.co.uk`. Started at `p=none` (monitor-only) rather than an enforcing policy, to watch for problems before tightening later.
+
+`sendEmail.ts`'s `from` changed from the Resend sandbox address (`onboarding@resend.dev` — a domain shared across every Resend trial account, fine for dev, unsuitable for anything real) to `"Jottem <bookings@mail.jottem.co.uk>"`.
+
+**Verified for real via mail-tester.com**, not just DNS lookups: **10/10**, with two amber flags on the report — both non-issues, worth remembering so they aren't re-investigated as bugs later:
+
+- *"Could not verify DMARC record"* — mail-tester's own checker admits it can't confidently validate a DMARC record applied via the parent domain (a limitation of their tool, not a real gap — see the RFC 7489 note above). The report's own "Verification details" actually confirm it's working: `dmarc=none (p=none dis=none) header.from=mail.jottem.co.uk` (DMARC was evaluated and the policy read correctly — `dmarc=none` here means "policy is `p=none`", not "no record found") plus `dkim=pass` **aligned** (`header.d=mail.jottem.co.uk` matches `header.from`). Aligned DKIM alone is sufficient for DMARC to pass, so this would already pass cleanly under an enforcing policy today.
+- *Missing `List-Unsubscribe` header* — only a real requirement for bulk/marketing email under CAN-SPAM-style rules. Every email this app sends (confirmation, accepted/rejected/cancelled, reminder, review invite, waitlist, loyalty tier) is transactional, triggered by a specific booking/customer action, and already has its real equivalent: `customer_notification_preferences` (`email_confirmations`/`email_reminders`), checked before every send. Would only become a genuine requirement if real marketing sends are ever added.
+
+**`PUBLIC_APP_URL` / `SITE_URL` repointed to the real domain:** both Supabase secrets set to `https://jottem.co.uk`. Along the way, discovered `SITE_URL` had never actually been set as a secret at all — `on-booking-updated` and `_shared/notifyWaitlist.ts` had been silently running on their hardcoded `https://jottem.netlify.app` fallback literal this whole time (from an earlier session's domain-rename-for-testing pass). Updated both fallback literals in code too, for hygiene, in case the secret is ever unset again. Worth remembering: secret changes take effect immediately at runtime (`Deno.env.get`, no redeploy needed) — only the code-literal change actually required one.
+
+**Redeployed twice** across this work (once for the rename, once for the from-address change) — every function importing `_shared/sendEmail.ts` or `_templates/*.ts`, per the deployment hygiene rule above: `on-booking-created`, `on-booking-updated`, `send-reminders`, `expire-waitlist`, `send-guest-booking-link`, `test-resend-connection`.
+
+**DMARC reporting + reply-to fix (2026-08-18):** the `p=none` DMARC record above had no `rua=` reporting address — zero visibility into pass/fail rates. Fixed by adding a **subdomain-specific** record at `_dmarc.mail.jottem.co.uk` (`v=DMARC1; p=none; rua=mailto:info@jottem.co.uk;`), which per RFC 7489 takes precedence over the org-root record for `mail.jottem.co.uk`'s own mail. Required standing up a real `info@jottem.co.uk` mailbox first (confirmed live via a real MX record on the domain, `mx.enmail.co`). While in there, also fixed a real bug: `sendEmail.ts` had no `reply_to` set, so it defaulted to the `from` address (`bookings@mail.jottem.co.uk`) — which has **no MX record at all** (only the `send.` sub-path Resend uses for its own feedback loop does), meaning any customer reply would have hard-bounced straight back to them. Added `reply_to: "info@jottem.co.uk"` and redeployed the same 6 functions as above.
+
+**Analytics scripts:** Google Analytics (`gtag.js`, measurement ID `G-F73WHTVP8S`) and Contentsquare (Hotjar, `hjid: 6764177`) both added to `app/src/app.html`'s `<head>` — gtag as the very first item per Google's own install instructions, Contentsquare directly after. Both are static `<script>` tags with no environment gating, so they'll also fire on local dev and Netlify deploy previews, not just real production traffic.
+
+**Still open — see "Next Session — Pick Up Here" above.**
+
+---
+
+### Error Monitoring — Sentry (Go-Live Prep, 2026-08-18)
+
+Added after a deliberate "is now a good time?" discussion — concluded yes, given real user traffic was about to start and this project's own incident history (documented throughout this file) is almost entirely made of *silent* failures: stale deploys, wrong column names, swallowed errors nobody was watching. Scoped as two separate integrations from the start, not one.
+
+**Two separate Sentry projects, not one shared project** — `jottem-app` (SvelteKit) and `jottem-edge-functions` (Deno), each with its own DSN, so frontend crashes and backend logic errors don't get mixed into one triage view.
+
+**SvelteKit app side — manual setup, not the install wizard:**
+- `@sentry/sveltekit` installed. `hooks.client.ts` calls `Sentry.init({ dsn: env.PUBLIC_SENTRY_DSN, tracesSampleRate: 0 })` (via `$env/dynamic/public`, deliberately not `$env/static/public` — static public env imports fail to resolve at all if the referenced var isn't present in the environment, which would have broken the build before the DSN was ever configured; dynamic never throws, just resolves to `undefined`). `hooks.server.ts` does the same server-side `Sentry.init()`, and composes `Sentry.sentryHandle()` with the existing Supabase-session `handle` hook via `sequence()` rather than replacing it. Both hooks export `handleError = Sentry.handleErrorWithSentry()`.
+- **The install wizard (`npx @sentry/wizard`) was deliberately not run.** It would have tried to rewrite `hooks.server.ts`, which already has custom Supabase session logic merged in — real risk of clobbering it. It would also add a Vite plugin for source-map upload, and `@sveltejs/adapter-netlify` is explicitly **not** on Sentry's list of officially-supported adapters (only `adapter-node`/`adapter-auto`/Vercel are, per their own docs). Given this was built under a 48-hour go-live deadline, the lower-risk manual path won: skip anything not proven safe for this specific adapter, and actually verify (`npm run build` + `npm run check`) immediately after wiring it in rather than assume it's fine. Both passed clean — the only 2 pre-existing type errors are unrelated Chart.js typing issues in `RingChart.svelte`. Source maps (nicer stack traces) are a possible future addition once this is proven stable in production, not a blocker today.
+- `PUBLIC_SENTRY_DSN` set in both Netlify (Site configuration → Environment variables, requires a redeploy to take effect) and the local `app/.env` (which, it turned out mid-session, already existed with real credentials in it — an earlier check in this same session incorrectly reported no local `.env` existed, caused by a working-directory mix-up, not an actual missing file).
+
+**Edge functions (Deno) side — a shared helper, not a copy-pasted SDK call per function:**
+- `supabase/functions/_shared/sentry.ts` — imports `npm:@sentry/deno@^8` (the exact import path and config confirmed against Supabase's own official docs example, not guessed). `Sentry.init()` sets `defaultIntegrations: false`, per Supabase's explicit guidance: the Deno SDK doesn't instrument `Deno.serve`, so a warm/reused isolate has no per-request scope isolation — leaving default integrations on risks one request's error context leaking into another's event. Context is passed directly to each `captureError(err, context)` call instead. `tracesSampleRate: 0` (pure error tracking, no performance tracing, to start). `captureError()` always `await`s `Sentry.flush(2000)` before returning, since an edge function's isolate can be torn down immediately after the response is sent — a fire-and-forget capture call could easily lose the event.
+- Wired into **all 9 real edge functions** (`notify-waitlist` skipped — confirmed dead/superseded legacy code, see "Legacy `notify-waitlist` function" above). Every function's outer catch (the one that returns the 500) captures. Additionally, `on-booking-updated` (13 capture points total) and `expire-waitlist` (5) also got it wired into their **intentionally-swallowed inner catches** — a failed tier-reached email, a failed waitlist notification, a failed loyalty refund, etc. Those try/catches stay exactly as isolated and non-fatal as they were designed to be (see "Loyalty Points Refund Policy", Step 8.7/8.9 notes above) — Sentry only adds visibility, it doesn't change what's fatal. This was a deliberate scope decision, not default behaviour: this codebase's own incident history (`get-available-slots` running a month stale, `email_enabled` silently defaulting to "send anyway", the loyalty tier email/notification_log CHECK-constraint gaps) is almost entirely made of exactly this failure shape — something caught by an inner try/catch and only ever `console.error`'d. An outer-catch-only integration would have caught none of those historical bugs, since they never reached the outer catch in the first place.
+- `SENTRY_DSN` set as a Supabase secret — takes effect immediately at runtime, no redeploy needed for the secret itself, though all 9 functions were redeployed anyway since the code (the new import + capture calls) had changed.
+
+**Verified with real triggered errors on both sides, not just config review:**
+- Edge functions: sent deliberately malformed JSON to `test-resend-connection` (a safe target — no real data touched), confirmed the resulting `SyntaxError` appeared in the `jottem-edge-functions` Sentry project.
+- App side: hit a real debugging trail before landing on a working verification method. A plain `throw new Error(...)` typed into the browser console appeared to go nowhere at first — ruled out extensions and stale tab state (incognito + a different browser still showed nothing), which pointed at the test *method* rather than the integration. Temporarily added `debug: true` to `Sentry.init()` (verbose SDK logging) and a `window.__sentryTest()` helper that calls `Sentry.captureException()` directly, bypassing `window.onerror` propagation entirely. That returned a real Sentry event ID immediately — searching Sentry's UI for that **exact event ID** (rather than browsing Issues by title/filter/date range) found it right away. Conclusion: the integration had been working the whole time: the actual problem was a findability/filtering issue in the Sentry UI, not a delivery problem. Both the `debug: true` flag and the `__sentryTest()` helper were removed again once confirmed — leaving debug logging on would have spammed every real user's console.
+
+---
+
+### Sitemap & robots.txt (Go-Live Prep, 2026-08-18)
+
+- **`src/routes/sitemap.xml/+server.ts`** — generates `sitemap.xml` dynamically from a live query against `shops` (`is_active = true`) on every request, rather than a hand-maintained static file. Includes `/`, plus `/book/{slug}` and `/reviews/{slug}` for every active shop. Deliberately dynamic because this is a multi-tenant app — a static sitemap would need manual editing every time a new client's shop goes live via `onboarding.md`, and would silently go stale the same way this project's edge function deploys have historically gone stale (see "Edge Function & Migration Deployment Hygiene" above). Uses `locals.supabase` (anon-key, RLS-respecting client), same as the public booking page's own query pattern — no admin client needed since this is fully public data.
+- **`static/robots.txt`** — was previously a placeholder (`Disallow:` with nothing after it, i.e. allow everything). Replaced with real rules: disallows `/admin/`, `/dashboard`, `/account`, `/booking/` (the customer-specific booking detail pages — distinct from the public `/book/` flow, which stays crawlable), `/bookings`, `/demo` (a leftover default SvelteKit-scaffold route from `npx sv create`, never deleted, harmless but not real content), `/auth/` (the OAuth/magic-link callback endpoint), and `/api/`. Adds a `Sitemap:` directive pointing at the new endpoint.
+- **Found while verifying against real data:** the `snips-test` seed/demo shop (from `supabase/seed.sql`) is still `is_active = true`, so it appears in the live sitemap output and is publicly bookable right now. Flagged, not resolved — see "Next Session — Pick Up Here" above.
 
 ---
 

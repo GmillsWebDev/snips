@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { sendEmail } from "../_shared/sendEmail.ts";
+import { captureError } from "../_shared/sentry.ts";
 
 const createAdminClient = () =>
   createClient(
@@ -70,7 +71,7 @@ Deno.serve(async (req) => {
     <tr><td align="center">
       <table width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;">
         <tr><td align="center" style="padding-bottom:32px;">
-          <span style="font-size:24px;font-weight:700;letter-spacing:0.15em;color:#ffffff;text-transform:uppercase;">Snips</span>
+          <span style="font-size:24px;font-weight:700;letter-spacing:0.15em;color:#ffffff;text-transform:uppercase;">Jottem</span>
         </td></tr>
         <tr><td style="background:#1a1a1a;border-radius:12px;padding:40px;border:1px solid #2a2a2a;">
           <p style="margin:0 0 8px;font-size:13px;color:#888;text-transform:uppercase;letter-spacing:0.1em;">Booking confirmed</p>
@@ -109,6 +110,7 @@ Deno.serve(async (req) => {
     });
   } catch (err) {
     console.error(err);
+    await captureError(err, { function: "send-guest-booking-link" });
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
       headers: { "Content-Type": "application/json" },

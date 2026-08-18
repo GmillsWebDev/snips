@@ -1,6 +1,7 @@
 import { createAdminClient } from "../_shared/supabase.ts";
 import { sendEmail } from "../_shared/sendEmail.ts";
 import { bookingConfirmation, getSubject as getConfirmationSubject } from "../_templates/bookingConfirmation.ts";
+import { captureError } from "../_shared/sentry.ts";
 
 Deno.serve(async (req) => {
   try {
@@ -96,6 +97,7 @@ Deno.serve(async (req) => {
         }
       } catch (err) {
         console.error("Owner notification failed:", err);
+        await captureError(err, { function: "on-booking-created", step: "owner-notification" });
       }
     }
 
@@ -104,6 +106,7 @@ Deno.serve(async (req) => {
     });
   } catch (err) {
     console.error(err);
+    await captureError(err, { function: "on-booking-created" });
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
       headers: { "Content-Type": "application/json" },

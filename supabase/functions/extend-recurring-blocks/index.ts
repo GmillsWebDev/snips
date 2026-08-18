@@ -1,5 +1,6 @@
 // Cron: 0 3 * * * (runs daily at 3am UTC)
 import { createAdminClient } from "../_shared/supabase.ts";
+import { captureError } from "../_shared/sentry.ts";
 
 type RecurrencePattern = "daily" | "weekly" | "fortnightly" | "monthly";
 
@@ -253,6 +254,7 @@ Deno.serve(async (_req) => {
     });
   } catch (err) {
     console.error(err);
+    await captureError(err, { function: "extend-recurring-blocks" });
     return new Response(
       JSON.stringify({ error: (err as Error).message }),
       { status: 500, headers: { "Content-Type": "application/json" } },

@@ -25,7 +25,7 @@
 </script>
 
 <svelte:head>
-  <title>{data.booking.service.name} — Snips</title>
+  <title>{data.booking.service.name} — Jottem</title>
 </svelte:head>
 
 <div class="page">
