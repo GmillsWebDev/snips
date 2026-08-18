@@ -1,7 +1,15 @@
 import { createSupabaseServerClient } from '$lib/server/supabase'
 import { type Handle } from '@sveltejs/kit'
+import { sequence } from '@sveltejs/kit/hooks'
+import * as Sentry from '@sentry/sveltekit'
+import { env } from '$env/dynamic/public'
 
-export const handle: Handle = async ({ event, resolve }) => {
+Sentry.init({
+  dsn: env.PUBLIC_SENTRY_DSN || undefined,
+  tracesSampleRate: 0,
+})
+
+const supabaseHandle: Handle = async ({ event, resolve }) => {
   event.locals.supabase = createSupabaseServerClient(event.cookies)
 
   event.locals.safeGetSession = async () => {
@@ -21,3 +29,6 @@ export const handle: Handle = async ({ event, resolve }) => {
     }
   })
 }
+
+export const handle = sequence(Sentry.sentryHandle(), supabaseHandle)
+export const handleError = Sentry.handleErrorWithSentry()

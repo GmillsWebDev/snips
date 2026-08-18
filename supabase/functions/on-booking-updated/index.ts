@@ -7,6 +7,7 @@ import { bookingRejected, getSubject as getRejectedSubject } from "../_templates
 import { bookingCancelled, getSubject as getCancelledSubject } from "../_templates/bookingCancelled.ts";
 import { reviewInvite, getSubject as getReviewSubject } from "../_templates/reviewInvite.ts";
 import { loyaltyTierReached, getSubject as getTierReachedSubject } from "../_templates/loyaltyTierReached.ts";
+import { captureError } from "../_shared/sentry.ts";
 
 // Format a booking's start_at as a YYYY-MM-DD Europe/London calendar date —
 // used to look up waitlist entries for the day the freed-up slot falls on.
@@ -91,6 +92,7 @@ async function handleAccepted(ctx: NotificationContext): Promise<void> {
     }
   } catch (emailErr) {
     console.error("Booking accepted email error:", emailErr);
+    await captureError(emailErr, { function: "on-booking-updated", handler: "handleAccepted", step: "email" });
   }
 
   // Confirms the waitlist entry whether the customer booked via the "Book now"
@@ -106,6 +108,7 @@ async function handleAccepted(ctx: NotificationContext): Promise<void> {
       .in("status", ["notified", "booked"]);
   } catch (waitlistErr) {
     console.error("Waitlist booked-status update error:", waitlistErr);
+    await captureError(waitlistErr, { function: "on-booking-updated", handler: "handleAccepted", step: "waitlist-booked-status" });
   }
 }
 
@@ -130,6 +133,7 @@ async function handleRejected(ctx: NotificationContext): Promise<void> {
     }
   } catch (emailErr) {
     console.error("Booking rejected email error:", emailErr);
+    await captureError(emailErr, { function: "on-booking-updated", handler: "handleRejected", step: "email" });
   }
 
   // Revert this customer's own waitlist entry so they still see "Slot
@@ -145,6 +149,7 @@ async function handleRejected(ctx: NotificationContext): Promise<void> {
       .eq("status", "booked");
   } catch (waitlistErr) {
     console.error("Waitlist notified-status revert error:", waitlistErr);
+    await captureError(waitlistErr, { function: "on-booking-updated", handler: "handleRejected", step: "waitlist-revert" });
   }
 
   try {
@@ -155,6 +160,7 @@ async function handleRejected(ctx: NotificationContext): Promise<void> {
     });
   } catch (waitlistErr) {
     console.error("Waitlist notification error:", waitlistErr);
+    await captureError(waitlistErr, { function: "on-booking-updated", handler: "handleRejected", step: "notifyWaitlist" });
   }
 }
 
@@ -181,6 +187,7 @@ async function handleCancelled(ctx: NotificationContext): Promise<void> {
     }
   } catch (emailErr) {
     console.error("Booking cancelled email error:", emailErr);
+    await captureError(emailErr, { function: "on-booking-updated", handler: "handleCancelled", step: "email" });
   }
 
   if (cancelledBy === "customer") {
@@ -197,6 +204,7 @@ async function handleCancelled(ctx: NotificationContext): Promise<void> {
       }
     } catch (ownerAlertErr) {
       console.error("Owner cancellation alert error:", ownerAlertErr);
+      await captureError(ownerAlertErr, { function: "on-booking-updated", handler: "handleCancelled", step: "owner-alert" });
     }
   }
 
@@ -208,6 +216,7 @@ async function handleCancelled(ctx: NotificationContext): Promise<void> {
     });
   } catch (waitlistErr) {
     console.error("Waitlist notification error:", waitlistErr);
+    await captureError(waitlistErr, { function: "on-booking-updated", handler: "handleCancelled", step: "notifyWaitlist" });
   }
 }
 
@@ -274,6 +283,7 @@ async function awardLoyaltyPoints(supabase: NotificationContext["supabase"], boo
     return { pointsAwarded: points, oldBalance, newBalance };
   } catch (loyaltyErr) {
     console.error("Loyalty points error:", loyaltyErr);
+    await captureError(loyaltyErr, { function: "on-booking-updated", handler: "awardLoyaltyPoints" });
     return null;
   }
 }
@@ -345,10 +355,12 @@ async function checkLoyaltyTierReached(ctx: NotificationContext, award: LoyaltyA
         });
       } catch (tierErr) {
         console.error("Loyalty tier reached email error:", tierErr);
+        await captureError(tierErr, { function: "on-booking-updated", handler: "checkLoyaltyTierReached", step: "email", tier: tier.name });
       }
     }
   } catch (tierCheckErr) {
     console.error("Loyalty tier reached check error:", tierCheckErr);
+    await captureError(tierCheckErr, { function: "on-booking-updated", handler: "checkLoyaltyTierReached" });
   }
 }
 
@@ -374,6 +386,7 @@ async function handleCompleted(ctx: NotificationContext): Promise<void> {
     }
   } catch (emailErr) {
     console.error("Review invite email error:", emailErr);
+    await captureError(emailErr, { function: "on-booking-updated", handler: "handleCompleted", step: "review-invite" });
   }
 
   const award = await awardLoyaltyPoints(supabase, booking, fullBooking);
@@ -469,6 +482,7 @@ Deno.serve(async (req) => {
     });
   } catch (err) {
     console.error(err);
+    await captureError(err, { function: "on-booking-updated" });
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
       headers: { "Content-Type": "application/json" },

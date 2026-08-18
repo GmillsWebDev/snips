@@ -1,4 +1,5 @@
 import { createAdminClient } from "../_shared/supabase.ts";
+import { captureError } from "../_shared/sentry.ts";
 
 // Runs hourly. Auto-expires any pending bookings older than 24 hours that the owner never actioned.
 Deno.serve(async (_req) => {
@@ -22,6 +23,7 @@ Deno.serve(async (_req) => {
     );
   } catch (err) {
     console.error(err);
+    await captureError(err, { function: "expire-pending" });
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
       headers: { "Content-Type": "application/json" },

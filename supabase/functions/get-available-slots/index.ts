@@ -1,5 +1,6 @@
 import { DateTime } from "https://esm.sh/luxon@3";
 import { createAdminClient } from "../_shared/supabase.ts";
+import { captureError } from "../_shared/sentry.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -162,6 +163,7 @@ Deno.serve(async (req) => {
     return json({ slots: allSlots });
   } catch (err) {
     console.error(err);
+    await captureError(err, { function: "get-available-slots" });
     return json({ error: err.message }, 500);
   }
 });

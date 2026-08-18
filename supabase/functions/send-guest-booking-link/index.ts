@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { sendEmail } from "../_shared/sendEmail.ts";
+import { captureError } from "../_shared/sentry.ts";
 
 const createAdminClient = () =>
   createClient(
@@ -109,6 +110,7 @@ Deno.serve(async (req) => {
     });
   } catch (err) {
     console.error(err);
+    await captureError(err, { function: "send-guest-booking-link" });
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
       headers: { "Content-Type": "application/json" },
