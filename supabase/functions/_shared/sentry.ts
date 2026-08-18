@@ -1,4 +1,4 @@
-import * as Sentry from "npm:@sentry/deno@^8";
+import { init as sentryInit, captureException, flush } from "npm:@sentry/deno@^8";
 
 let initialized = false;
 
@@ -10,7 +10,7 @@ const init = () => {
   // Deno.serve, so a warm/reused isolate has no per-request scope isolation.
   // Context is passed directly to captureError() below instead of relying
   // on global scope, to avoid leaking one request's data into another's event.
-  Sentry.init({
+  sentryInit({
     dsn,
     environment: Deno.env.get("SENTRY_ENVIRONMENT") ?? "production",
     defaultIntegrations: false,
@@ -22,8 +22,8 @@ const init = () => {
 export const captureError = async (err: unknown, context: Record<string, unknown>) => {
   init();
   if (!Deno.env.get("SENTRY_DSN")) return;
-  Sentry.captureException(err, { extra: context });
+  captureException(err, { extra: context });
   // Edge function isolates can be torn down immediately after the response
   // is returned, so the send must be awaited here rather than fire-and-forget.
-  await Sentry.flush(2000);
+  await flush(2000);
 };

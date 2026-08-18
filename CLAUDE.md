@@ -407,8 +407,8 @@ const d = new Date(`${endDate}T23:59:59`)
 const d = new Date(endDate + 'T23:59:59')
 ```
 
-### Don't mark shorthand action delegates as `async`
-When a form action just delegates to another async function, omit `async` — the wrapper itself has no `await` and triggers JS-0116:
+### Don't mark a function `async` if it has no top-level `await` (JS-0116)
+The most common shape is a shorthand action delegate — omit `async` when the wrapper itself has no `await`:
 
 ```typescript
 // ✅ Correct
@@ -417,6 +417,43 @@ createFoo: ({ request, locals }) => runCreateFoo(request, locals, false),
 // ❌ Wrong — triggers JS-0116
 createFoo: async ({ request, locals }) => runCreateFoo(request, locals, false),
 ```
+
+**Gotcha:** this also fires when the only `await`s are inside a *nested* function — the outer function still has none of its own. Found in `hooks.server.ts`'s `supabaseHandle`, which was `async` but its only `await` calls lived inside `event.locals.safeGetSession`, a separate async closure defined inside it:
+
+```typescript
+// ❌ Wrong — triggers JS-0116, even though the file clearly has awaits in it
+const supabaseHandle: Handle = async ({ event, resolve }) => {
+  event.locals.safeGetSession = async () => {
+    const { data } = await event.locals.supabase.auth.getSession() // await lives here...
+    return data
+  }
+  return resolve(event) // ...not here, so the outer function has none of its own
+}
+
+// ✅ Correct — resolve() already returns a Promise, so `return`ing it directly works fine without async/await
+const supabaseHandle: Handle = ({ event, resolve }) => {
+  event.locals.safeGetSession = async () => {
+    const { data } = await event.locals.supabase.auth.getSession()
+    return data
+  }
+  return resolve(event)
+}
+```
+
+### Use named imports, not `import * as X` (JS-C1003)
+Import the specific functions/values actually used instead of a namespace import — applies in Edge Functions too, not just app code:
+
+```typescript
+// ✅ Correct
+import { init, captureException, flush } from "npm:@sentry/deno@^8";
+init({ dsn, ... });
+
+// ❌ Wrong — triggers JS-C1003
+import * as Sentry from "npm:@sentry/deno@^8";
+Sentry.init({ dsn, ... });
+```
+
+**Gotcha:** watch for naming collisions when a local helper wants the same name as an import — alias the import rather than the local one, since the local name is usually more meaningful in context. `_shared/sentry.ts`'s own local `init()` wrapper collided with the SDK's own `init` export; fixed by aliasing the import (`import { init as sentryInit, ... }`) and keeping the local wrapper named `init`.
 
 ### Keep cyclomatic complexity low (JS-R1005)
 Functions with many branches (> ~15 decision points) are flagged as very-high risk. When an action handler grows complex, split it: one function for auth + validation + lookup, separate helpers for each logical path (e.g. `applySingleUpdate` / `applyFutureUpdate`). The dispatcher stays simple; each helper handles one case.
@@ -456,7 +493,8 @@ function handle(booking: any) { ... }
 - ❌ Do not destructure `data` from `$props()` in page components — reference `data.x` directly so same-route navigations re-render correctly
 - ❌ Do not call bare `redirect()` — always `return redirect(...)` (JS-0045)
 - ❌ Do not use `+` for string interpolation — always use template literals (JS-0246)
-- ❌ Do not mark shorthand action delegates `async` if the wrapper has no `await` (JS-0116)
+- ❌ Do not mark a function `async` if it has no top-level `await` of its own — including when the only `await`s are inside a nested closure (JS-0116)
+- ❌ Do not use `import * as X` — import the specific named exports actually used (JS-C1003)
 - ❌ Do not use `any` type annotations — define a proper interface/type instead. A `deno-lint-ignore no-explicit-any` comment does not suppress this in the PR checker (JS-0323)
 - ❌ Do not change `?.` accessors to `[0]?.` on Supabase join fields to fix TypeScript errors — this breaks many-to-one joins at runtime. Add `as unknown as T | null` casts instead (see "Supabase TypeScript Join Types" section)
 - ❌ Do not use `email_enabled` as a column name on `customer_notification_preferences` — the correct columns are `email_confirmations` and `email_reminders`
