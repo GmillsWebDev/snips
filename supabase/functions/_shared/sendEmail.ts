@@ -11,6 +11,7 @@ export const sendEmail = async (options: {
     },
     body: JSON.stringify({
       from: "Jottem <bookings@mail.jottem.co.uk>",
+      reply_to: "info@jottem.co.uk",
       ...options,
     }),
   });
