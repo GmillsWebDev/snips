@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 // Actions for handling registration form submission
 export const actions: Actions = {
-  default: async ({ request, locals }) => {
+  default: async ({ request, locals, url }) => {
     // Parse form data from the request
     const form = await request.formData()
     const first_name = form.get('first_name') as string
@@ -42,7 +42,8 @@ export const actions: Actions = {
       email,
       password,
       options: {
-        data: { first_name, last_name } // Store name in user metadata
+        data: { first_name, last_name }, // Store name in user metadata
+        emailRedirectTo: `${url.origin}/auth/callback`
       }
     })
 
