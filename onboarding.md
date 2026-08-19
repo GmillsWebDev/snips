@@ -8,6 +8,21 @@
 > **Scope today:** solo-plan shops only (single barber, single chair). If you
 > start onboarding multi-chair shops, this doc needs a second path for
 > barber/chair setup — see the note in [Step 2](#step-2--create-the-shop).
+>
+> **Revised 2026-08-19, after running through it once for real.** The first
+> real onboarding used a manual-add-plus-password-reset workaround for
+> Step 1 instead of the Invite flow described below, because at the time
+> only password reset had been hardened against a real cross-device bug
+> (PKCE code exchange breaking when a user requests an email link on one
+> device and opens it on another — very common for "set your password").
+> That workaround also exposed a second, unrelated bug: login and password
+> reset redirected everyone to the customer dashboard regardless of role,
+> so the newly-onboarded owner landed on customer-only pages instead of
+> `/admin`. Both are now fixed — Invite, signup confirmation, and password
+> reset all share one hardened flow, and login/reset now route owners/staff
+> to `/admin/dashboard` automatically. **Step 1 below (the real Invite
+> flow) is safe to use as written now** — see `CLAUDE.md`'s "Auth Flow
+> Hardening, Continued" section for the full technical detail.
 
 ---
 
@@ -95,7 +110,19 @@ phone.
    every step below. Call it `<owner-user-id>`.
 
 > The invite link expires after a few days. If the client hasn't set their
-> password by then, re-send it from the same Users screen.
+> password by then, re-send it from the same Users screen. If they click an
+> expired or already-used link, they'll land on `/login` with a plain
+> "that invite link has expired" message rather than a broken page — this
+> is expected, just re-send.
+
+The invite email itself is a branded template (Authentication → Email
+Templates → Invite user) that routes through the app's own `/auth/confirm`
+handler rather than Supabase's raw default link — see `CLAUDE.md`'s "Auth
+Flow Hardening, Continued" section if it ever needs updating. Clicking it
+takes the client straight to a "set your password" screen, and once
+they've set one, they land directly on `/admin/dashboard` (not the
+customer-facing dashboard) automatically, based on the `user_roles` row
+from Step 3 below.
 
 ---
 
@@ -240,8 +267,12 @@ auto-save.
 
 Do these **before** flipping the shop live:
 
-1. Log in as the client (or have them log in) and confirm `/admin/dashboard`
-   loads without a 403 — this proves Steps 1–3 are all correctly linked.
+1. Log in as the client (or have them log in) and confirm they land
+   **directly on `/admin/dashboard`**, not the customer dashboard
+   (`/dashboard`) — and that it loads without a 403. Landing on `/admin`
+   automatically (rather than needing to navigate there manually) proves
+   Steps 1–3 are all correctly linked; landing on `/dashboard` instead
+   means the `user_roles` row from Step 3 is missing or wrong.
 2. Visit `/book/<slug>` — it should still 404 (`is_active = false`).
 
 Flip it live:

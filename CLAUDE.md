@@ -546,12 +546,17 @@ Section 8 is complete (8.1–8.10). Next up: 9+ (multi-barber expansion), plus a
 
 **Go-live prep (same branch, 2026-08-17 → 2026-08-18):** first real client onboarding is imminent (a friend, tolerant of rough edges). Renamed the whole platform "Snips" → "Jottem", stood up the real production domain (`jottem.co.uk`) and a properly verified sending subdomain (`mail.jottem.co.uk`) for Resend, added analytics (Google Analytics + Contentsquare), wired Sentry error monitoring across both the app and every edge function, and replaced the placeholder `robots.txt` with a real one plus a dynamically-generated `sitemap.xml`. See "Production Domain & Email Setup — Go-Live Prep" and "Error Monitoring — Sentry (Go-Live Prep)" below for full detail.
 
+**Password reset hardening (branch `release/password-reset-issues`, 2026-08-19):** the first real customer hit a broken password-reset flow the day after go-live (reset emails pointing at `localhost`) — turned into a full audit and fix of both Supabase Auth email flows. Fixed the Auth dashboard's stale Site URL/Redirect URLs, wired custom SMTP (Resend) so Auth emails stop using Supabase's non-production built-in mailer, restyled the reset-password template to match the brand, and found + fixed a real cross-device PKCE bug that broke reset for any user who requested the email on one device and opened it on another (the most likely real-world case for "forgot password"). Verified end-to-end on a real phone. See "Auth Email Flows — Password Reset Hardening" below for full detail.
+
+**Auth flow hardening, continued (same branch, 2026-08-19):** signup confirmation and Supabase's Invite flow are now hardened the same way, through the same shared `/auth/confirm` route. Also traced and fixed the real root cause of a live onboarding incident (the first onboarded shop owner couldn't reach `/account`): `login`/`reset-password` redirected every user to the customer `/dashboard` regardless of role, with no `user_roles` check at all — a new `postAuthRedirectPath` helper now routes owners/staff to `/admin/dashboard` instead. Fixed a related `/account` bug along the way (missing email-fallback lookup — the same class of bug `/dashboard` already handled correctly). Triggered a decision on `onboarding.md`'s Step 1: standardised on Supabase's native Invite flow (now hardened) rather than the ad-hoc manual-add-plus-reset workaround that caused the incident. See "Auth Email Flows — Password Reset Hardening" below for full detail.
+
+**Multi-shop customer identity fix, plus dead-code/secrets cleanup (same branch, 2026-08-19):** the `/account` investigation surfaced a deeper, platform-wide gap — every customer-area page assumed a person has at most one `customers` row across the whole platform, when the schema (deliberately) allows one row per shop. Fixed across `/dashboard`, `/account`, and both booking-detail pages via a new `resolveCustomerRows` helper. Separately, tracing an unexplained `snips`-named Supabase secret led to a full cleanup of the abandoned pre-Resend Brevo integration: deleted the dead `notify-waitlist` edge function (deployed but never called by anything), its source, its `config.toml` entry, and three secrets (`snips`, `BREVO_TEMPLATE_GUEST_BOOKING_LINK`, `BREVO_API_KEY`). See "Multi-Shop Customer Identity Fix" below for full detail.
+
 ### Next Session — Pick Up Here
 
+- [ ] **Live-test signup confirmation and the Invite flow end-to-end**, on at least one real device each — only password reset has actually been click-tested with a real link so far (one phone, one mail client). Broader device/mail-client coverage across all three flows (reset, signup, invite) is still worth doing before fully trusting them.
 - [ ] **Place one real end-to-end booking** through `jottem.co.uk/book/<slug>` (confirm the friend's shop already exists first — check against `onboarding.md` if not). Confirm the confirmation email arrives from `mail.jottem.co.uk` with working links, and that accepting it in admin sends the "accepted" email correctly. This is the actual proof the domain/email work holds together, not just that each piece verified in isolation.
-- [ ] **Decide whether the `snips-test` demo shop should still be `is_active = true`.** Found live while testing the new `sitemap.xml` against real data — it's the seed/demo shop from `supabase/seed.sql`, and being active means it's now publicly bookable and shows up in the sitemap for indexing. May be intentional (real client data reusing the slug) or leftover seed data that shouldn't be public before go-live.
 - [ ] Fix missing `favicon.png` — `app.html` references `%sveltekit.assets%/favicon.png`, but only an unused `favicon.svg` exists under `$lib/assets` (never copied to `static/`). Currently 404s.
-- [ ] Investigate the unexplained `snips`-named secret sitting in `supabase secrets list` — predates this session, not yet traced to any code that reads it.
 - [ ] **Google Postmaster Tools domain verification is failing** — clicking "Add domain" shows a brief error toast that vanishes before it can be read, for both `jottem.co.uk` and `mail.jottem.co.uk`, reproduced under 2 separate personal Google accounts (one with an existing GA account linked), in incognito (rules out extensions/cookies). Network tab shows no failing request for the add-domain action itself — only unrelated Google page telemetry (a GA4 beacon, and a 403 from `feedback-pa.clients6.google.com`, Google's internal survey-prompt API, itself unrelated and not fixable on our end). No incident listed on the Google Workspace status dashboard, though it doesn't necessarily cover Postmaster Tools specifically. Parked — retry another day, or raise with Google support if it persists. **DMARC reporting itself is not blocked by this** — `rua=mailto:info@jottem.co.uk` is already live on `_dmarc.mail.jottem.co.uk` (see below), so aggregate reports will flow regardless of whether Postmaster Tools ever verifies.
 
 ---
@@ -647,6 +652,8 @@ Used in the branding settings section to show live ratio, badge, and detail text
 | `loyaltyTierReached` | Points balance crosses an active tier threshold on `booking_completed` (Step 8.9) |
 
 All templates use dark-themed inline HTML with brand colour params. No Tailwind, no external CSS.
+
+**Note:** this table covers booking-related emails only, sent via Resend from edge functions. Supabase Auth's own emails (password reset, signup confirmation) are a completely separate system — different mailer, different template editor, different failure modes. See "Auth Email Flows — Password Reset Hardening" below.
 
 **Edge function pattern** (all notification-sending functions follow this):
 1. Check `customer_notification_preferences` — bail if pref is `false`
@@ -777,7 +784,7 @@ The runtime breakdown only shows up visually (fields render as blank/undefined),
 5. Marks notified entries `status = 'notified'`, `expires_at = now() + 24h`, and logs to `notification_log` with `type: 'waitlist'` and `customer_id` (not `booking_id`)
 6. Entire function body wrapped in try/catch, logs to console, never throws
 
-**Legacy `notify-waitlist` function**: an early pre-Resend stub (imports `_shared/brevo.ts`, queries the old `waitlist` table) that predates the real implementation. Left deployed as-is rather than resurrected or deleted — the real logic lives in `_shared/notifyWaitlist.ts` and is called directly from `on-booking-updated`, so this function is dead code, not a live risk.
+**Legacy `notify-waitlist` function — removed 2026-08-19.** Was an early pre-Resend stub (imported `_shared/brevo.ts`, queried the old `waitlist` table) that predated the real implementation; the real logic has always lived in `_shared/notifyWaitlist.ts`, called directly from `on-booking-updated`. Left deployed-but-dead for a while (see "Edge Function & Migration Deployment Hygiene" above), then fully deleted — the function itself (`supabase functions delete notify-waitlist`), its source (`supabase/functions/notify-waitlist/`, `_shared/brevo.ts`), its `[functions.notify-waitlist]` block in `config.toml`, and three secrets traced to the same abandoned Brevo integration: `BREVO_API_KEY` (the only thing still reading it), plus two that had already gone completely unreferenced — `BREVO_TEMPLATE_GUEST_BOOKING_LINK` and a stray secret literally named `snips`. All three were created at the exact same timestamp as the Brevo→Resend migration commit, strongly suggesting `snips` was an accidental stray argument in that original `supabase secrets set` call (the CLI never exposes plaintext values, so this couldn't be confirmed directly — only inferred from the timestamp match and zero code references anywhere in the tree).
 
 **Deployment lesson learned this session:** `get-available-slots` was found deployed from **2026-04-18** — about a month stale, predating both the split-shift refactor (2026-05-04) and the `shop_preferences` buffer_minutes migration (2026-05-09) it depends on, so the live function was silently running pre-refactor logic against a schema mismatch and never blocking out fully-booked days. There's no CI step that redeploys edge functions on merge — check `npx supabase functions list` (`updated_at`) against `git log` on the function's `index.ts` if a deployed function's behaviour doesn't match its source. `expire-pending` and `notify-waitlist` were also found stale (deployed 2026-04-10, never redeployed) during the same audit — flagged, not yet addressed.
 
@@ -977,7 +984,117 @@ Added after a deliberate "is now a good time?" discussion — concluded yes, giv
 
 - **`src/routes/sitemap.xml/+server.ts`** — generates `sitemap.xml` dynamically from a live query against `shops` (`is_active = true`) on every request, rather than a hand-maintained static file. Includes `/`, plus `/book/{slug}` and `/reviews/{slug}` for every active shop. Deliberately dynamic because this is a multi-tenant app — a static sitemap would need manual editing every time a new client's shop goes live via `onboarding.md`, and would silently go stale the same way this project's edge function deploys have historically gone stale (see "Edge Function & Migration Deployment Hygiene" above). Uses `locals.supabase` (anon-key, RLS-respecting client), same as the public booking page's own query pattern — no admin client needed since this is fully public data.
 - **`static/robots.txt`** — was previously a placeholder (`Disallow:` with nothing after it, i.e. allow everything). Replaced with real rules: disallows `/admin/`, `/dashboard`, `/account`, `/booking/` (the customer-specific booking detail pages — distinct from the public `/book/` flow, which stays crawlable), `/bookings`, `/demo` (a leftover default SvelteKit-scaffold route from `npx sv create`, never deleted, harmless but not real content), `/auth/` (the OAuth/magic-link callback endpoint), and `/api/`. Adds a `Sitemap:` directive pointing at the new endpoint.
-- **Found while verifying against real data:** the `snips-test` seed/demo shop (from `supabase/seed.sql`) is still `is_active = true`, so it appears in the live sitemap output and is publicly bookable right now. Flagged, not resolved — see "Next Session — Pick Up Here" above.
+- **`snips-test` decision (resolved 2026-08-19):** the seed/demo shop from `supabase/seed.sql` is being kept `is_active = true` deliberately — it's now doubling as a personal admin+customer testing sandbox (see "Multi-Shop Customer Identity Fix" below). Being active still makes `/book/snips-test` and `/reviews/snips-test` technically reachable and crawlable (`robots.txt` only blocks admin/account/auth-type paths, not `/book/`), so `sitemap.xml`'s query gained a `.neq('slug', 'snips-test')` filter alongside `is_active` — it's simply never listed for indexing, without needing to touch `robots.txt` or hand-maintain a growing exclusion list for future test shops.
+
+---
+
+### Auth Email Flows — Password Reset Hardening (2026-08-19)
+
+First real customer hit "the password reset email tries to log me into localhost" the day after go-live — turned into a full audit of both Supabase Auth email flows (password reset, signup confirmation). Three separate real bugs found and fixed for password reset; signup confirmation has the identical underlying issue, deliberately deferred (see "Next Session — Pick Up Here" above). Branch `release/password-reset-issues`.
+
+**Root cause #1 — the Auth dashboard's Site URL was still `http://localhost:5173`.** `resetPasswordForEmail`'s own `redirectTo` was already dynamic in code (`${url.origin}/reset-password`, not hardcoded), but Supabase validates `redirectTo` against a separate **Redirect URLs allow-list** in the dashboard — if it's not on the list, Supabase silently ignores it and falls back to Site URL instead. Fixed: Site URL → `https://jottem.co.uk`, added `https://jottem.co.uk/**` to Redirect URLs (kept `http://localhost:5173/**` too, for local dev). **This dashboard setting is entirely separate from the `PUBLIC_APP_URL`/`SITE_URL` Supabase *secrets*** used by edge functions (see "Production Domain & Email Setup" above) — fixing one does not touch the other.
+
+**Root cause #2 — Supabase Auth emails were never actually going through Resend.** `_shared/sendEmail.ts` only covers booking-related emails sent from edge functions (see the note on the Notification System table above); Auth's own emails (confirm signup, reset password) go through Supabase's separate built-in mailer unless custom SMTP is explicitly configured — which it wasn't. The built-in mailer is not meant for production use (very low rate limit, shared/generic sending domain, easily spam-flagged). Fixed by wiring Supabase's custom SMTP settings to Resend, reusing the already-verified `mail.jottem.co.uk` sending domain rather than standing up a second one.
+
+**Reset-password email template restyled** to match the booking emails' dark theme (`#0f0f0f`/`#1a1a1a` card, Jottem wordmark, same font stack). This template lives in the Supabase dashboard's own Email Templates editor (plain HTML + Go template variables like `{{.EMAIL}}`), **not** `_templates/*.ts` — it isn't part of the Resend/edge-function pipeline at all. CTA colour is a fixed `#2d5a27` (`app.css`'s `--color-primary`) rather than a dynamic per-shop colour, since this is a platform-level email with no shop/booking context to pull one from. Signup confirmation's template is still the unstyled Supabase default — deferred along with its flow fix below.
+
+**Root cause #3 — PKCE cross-device redemption failure (the real bug, only found via live testing on a phone).** Supabase's default reset link (`{{ .ConfirmationURL }}`) drives a PKCE code exchange, which requires a `code_verifier` secret stored only in the browser that originally called `resetPasswordForEmail` — i.e. it only works if the same browser/device that requested the reset also clicks the email link. Password reset is exactly the flow most likely to be requested on one device (desktop) and opened on another (phone), so this reliably broke for a real user. Confirmed by elimination, not assumption: mail-app link prescanning was ruled out by manually copy-pasting the link into an incognito window on the phone, which still failed with `"Auth session missing!"` — the signature of the client-side auto-exchange silently failing with no verifier available, not a scanner consuming the token first.
+
+Fixed by switching to Supabase's `{{ .TokenHash }}` plus a new device-agnostic route, `(public)/auth/confirm/+server.ts`:
+
+```ts
+const token_hash = url.searchParams.get('token_hash')
+const type = url.searchParams.get('type') as EmailOtpType | null
+const next = url.searchParams.get('next') ?? '/dashboard'
+
+if (token_hash && type) {
+  const { error } = await locals.supabase.auth.verifyOtp({ type, token_hash })
+  if (!error) return redirect(303, next)
+}
+
+return redirect(303, '/forgot-password?expired=1')
+```
+
+`verifyOtp` establishes the session **server-side**, directly on the response that redirects to `next` — no locally-stored secret required, so it works from any device. The email template's button now links to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password` instead of `{{ .ConfirmationURL }}`. On failure, `/forgot-password` now shows a plain "that link had expired or already been used" notice (`?expired=1`, via a new `load` function) instead of surfacing the raw Supabase SDK error string.
+
+**Gotcha hit while wiring this up — `{{ .SiteURL }}` is a literal string substitution, not a smart join.** Site URL was still set to `https://jottem.co.uk/auth/callback` at this point (a leftover from before `/auth/confirm` existed — see below), so `{{ .SiteURL }}/auth/confirm?...` produced the nested `https://jottem.co.uk/auth/callback/auth/confirm?...` — a 404. Fixed by changing Site URL back to the bare origin (`https://jottem.co.uk`), and making the one thing that actually depended on Site URL carrying a path — the signup-confirmation email's implicit redirect target — explicit in code instead of implicit in dashboard config: `register/+page.server.ts`'s `signUp()` call now passes `options.emailRedirectTo: ${url.origin}/auth/callback` directly, so it no longer depends on what Site URL happens to be set to.
+
+**Gotcha hit right after that — a successful `verifyOtp` still got the user bounced straight past the reset form into `/dashboard`.** `(public)/+layout.server.ts`'s blanket auth-route guard —
+```ts
+const authRoutes = ['/login', '/register', '/forgot-password', '/reset-password']
+if (user && authRoutes.includes(url.pathname)) redirect(303, '/dashboard')
+```
+— included `/reset-password` in its blocklist. Since `verifyOtp` genuinely signs the user in (that's how a recovery token works), the guard saw "authenticated user visiting an auth route" and redirected away before the "set new password" form ever rendered — indistinguishable, from the guard's point of view, from an already-logged-in user circling back to `/login`. Fixed by removing `/reset-password` from that blocklist — being authenticated is the correct, required state on that page (whether via a fresh recovery token or an already-logged-in user choosing to change their password), unlike `/login`/`/register`/`/forgot-password`, which genuinely make no sense once signed in.
+
+**Verified end-to-end on a real phone** after all three fixes: fresh reset email → tapped on mobile → landed on "Set new password" → submitted → redirected to dashboard, logged in with the new password. `npm run check` confirmed clean afterward (the only 2 errors are the pre-existing, unrelated `RingChart.svelte` Chart.js typing issue — see "Error Monitoring — Sentry" above).
+
+**Signup confirmation fixed the same way, same session.** `(public)/auth/callback/+server.ts` had the identical weakness — raw PKCE `exchangeCodeForSession(code)`, unconditional `redirect(303, '/dashboard')` regardless of whether the exchange actually succeeded — and worse than reset-password's original bug: completely silent (no hash-fragment error even, just a bare bounce to `/login` via the downstream customer-area guard), with no "resend confirmation" option anywhere for a new user to recover from it. Fixed by repointing the "Confirm signup" template at `/auth/confirm?token_hash={{ .TokenHash }}&type=signup&next=/dashboard`, and making `/auth/confirm`'s failure redirect branch on `type` (`signup` → `/register?expired=1`, `recovery` → `/forgot-password?expired=1`, `invite` → `/login?expired=1` — see below) instead of assuming recovery-specific messaging. `register/+page.server.ts`'s `load` gained the same `?expired=1` handling as `/forgot-password`.
+
+### Auth Flow Hardening, Continued — Role-Aware Redirects & the Invite Flow (2026-08-19)
+
+The password-reset fixes above didn't fully explain the next real incident: the first onboarded shop owner (set up per `onboarding.md`, with `user_roles` role `'owner'` and `shops.owner_id` correctly linked) reported being unable to reach `/account` from `/dashboard` after resetting their password. Sentry showed Safari/iOS — a red herring. The link itself is a completely plain `<a href="/account">`, nothing platform-specific about it.
+
+**The real bug: `login` and `reset-password` redirected every user to the customer `/dashboard`, with no role check at all.** An owner should never land on `(customer)/dashboard`/`/account` in the first place — those routes are customer-only, and this owner correctly has no `customers` row (owners don't need one). But `reset-password/+page.server.ts`'s post-update redirect was hardcoded to `/dashboard`, and `login/+page.server.ts`'s default (no explicit `redirectTo`) fell back to the same. So the owner reset their password, got dropped onto the customer dashboard instead of `/admin/dashboard`, and from there clicked into `/account` — which is where the harder failure actually surfaced (see below). Fixed with a new shared helper, `$lib/server/postAuthRedirect.ts`:
+
+```ts
+export const postAuthRedirectPath = async (supabase: SupabaseClient, userId: string): Promise<string> => {
+  const role = await getRole(supabase, userId)
+  return role ? '/admin/dashboard' : '/dashboard'
+}
+```
+
+Wired into both `login/+page.server.ts` (load-time redirect for an already-logged-in user, and the post-login action) and `reset-password/+page.server.ts`'s post-update redirect. An explicit `redirectTo` query param (e.g. a customer bounced here from a guarded page) is still honoured as-is; only the *default* landing page is now role-aware, via the existing `getRole` helper (already used for admin route guards — see "Shared Server Utilities" above).
+
+**Secondary, independent bug found in the same investigation: `(customer)/account/+page.server.ts` only looked up the customer by `user_id`, with no fallback to `email`.** Every other auth-linked page load in this app (`/dashboard`, per its own documented pattern — see "Shared Server Utilities" above) queries by `user_id` first, then falls back to `email` via the admin client and patches `user_id` onto the row for next time. `/account` never did this — if the fallback hadn't already run (e.g. patched by the time `/dashboard` loaded), or for a customer who booked as a guest and never visited `/dashboard` first, `/account` would find nothing and silently redirect back to `/dashboard` with zero explanation. Fixed to match the `/dashboard` pattern exactly, and changed `.single()` (throws on zero rows) to `.maybeSingle()` (returns `null` cleanly) so a genuine "no row" case isn't conflated with a real query error.
+
+**Decision point this raised: how the first owner was actually onboarded didn't match `onboarding.md`.** Step 1 documents using Supabase's built-in **Invite user** flow. What was actually done for the first client was a workaround — manually add the user via Authentication → Users, then send a password-reset email to replace the default password — because at the time, only password-reset had been hardened. Discussed and decided: **standardise on the real Invite flow going forward**, matching the doc as originally written, rather than keeping the manual-add workaround as the documented process. This meant the Invite email needed the identical hardening pass:
+
+- `/auth/confirm` already handles any `token_hash`/`type` pair generically — added `type === 'invite'` to its failure-redirect branch, sending to `/login?expired=1` (an invited owner can't self-serve a new invite the way `/register` or `/forgot-password` let a customer retry — only re-sending it from the Supabase Users screen works, per `onboarding.md`'s own note).
+- `login/+page.server.ts`'s `load` now accepts `?expired=1` the same way `/forgot-password` and `/register` do; `/login` shows "That invite link has expired or already been used. Please contact us for a new one."
+- The "Invite user" email template restyled to match the brand (same dark theme as the other two), with its button pointed at `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite&next=/reset-password` — landing an invited owner on the same "set your password" form the recovery flow uses, after which the new role-aware redirect correctly lands them on `/admin/dashboard`.
+
+All three Supabase Auth email flows (password reset, signup confirmation, invite) now share the one hardened `/auth/confirm` route and are immune to the cross-device PKCE issue that started this whole investigation. Only password reset has actually been click-tested on a real device so far — see "Next Session — Pick Up Here" above.
+
+---
+
+### Multi-Shop Customer Identity Fix (2026-08-19)
+
+Sanity-checking the `/account` fix above raised a direct question: since the newly-onboarded owner has no `customers` row (correct — owners don't need one), would he need a *second account* to also use Jottem as a customer somewhere else? The honest answer exposed a real, platform-wide gap: **no second login is ever needed** (`auth.users` is global, not per-shop), but **every customer-area page assumed a person has at most one `customers` row across the entire platform** — when `customers` is deliberately scoped by `shop_id` + `email` (see "Shared Server Utilities" above), meaning a person who's booked at two different Jottem shops legitimately has two rows sharing one `user_id`. Every `.eq('user_id', user.id).single()`/`.maybeSingle()` lookup in the customer area breaks the moment that happens — not "no data," an actual query error, since `.single()`/`.maybeSingle()` are built on "at most one row" and don't handle two gracefully.
+
+Dormant today (only one shop exists), but not hypothetical — it's exactly what happens the moment a second shop shares even one customer with the first, which is the platform's entire growth model.
+
+**Fix: a new shared helper, `$lib/server/resolveCustomerIds.ts`:**
+
+```ts
+export const resolveCustomerRows = async (
+  admin: SupabaseClient,
+  userId: string,
+  email: string | null | undefined
+): Promise<CustomerRow[]> => {
+  const { data: byUserId } = await admin.from('customers').select('id, shop_id, loyalty_points').eq('user_id', userId)
+  const rows: CustomerRow[] = byUserId ?? []
+  if (email) {
+    const { data: byEmail } = await admin.from('customers').select('id, shop_id, loyalty_points').eq('email', email).is('user_id', null)
+    for (const row of byEmail ?? []) {
+      await admin.from('customers').update({ user_id: userId, is_guest: false }).eq('id', row.id)
+      rows.push(row)
+    }
+  }
+  return rows
+}
+```
+
+Returns every `customers` row belonging to a person (one per shop they've used), resolving by `user_id` first and claiming any row only matched by `email` — with `.is('user_id', null)` added as a genuine correctness improvement over the pattern it replaced, so it only ever claims genuinely-unlinked rows rather than any row matching that email regardless of who it's already linked to.
+
+**Wired in everywhere the old single-row pattern existed:**
+
+- **`/dashboard`** — fans out bookings/waitlist/loyalty queries across every shop the person has a `customers` row at, merges and sorts the results into one list. Loyalty renders as one card **per shop** (points don't sum meaningfully across different shops' programmes — `loyaltyByShop: ShopLoyalty[]` replaced the old single `loyaltyEnabled`/`loyaltyPoints`/`loyaltyLog` fields), and booking cards show the shop name once `hasMultipleShops` is true. With one shop, this renders identically to before — the loops just have one iteration.
+- **`/account`** — loads the profile from whichever row is found; **saving propagates to every shop's row** (name/phone are the same person regardless of shop, so they're kept in sync on every save — deliberately simpler than building per-shop-editable profile fields, which nothing has asked for yet). Notification preferences upsert across all rows the same way. No UI changes needed at all — same form, safe underneath.
+- **`/booking/[id]`** and **`/booking/[id]/review`** — ownership checks (`load` and their actions) now check membership across all the person's customer rows (`customerRows.some(row => row.id === booking.customer_id)`) instead of comparing against one resolved id.
+
+**Not live-tested against real multi-shop data** — there's only one shop in production, so the aggregation path has no real second-shop customer to exercise yet. The single-shop path is unchanged in behaviour and typechecks clean; the actual fan-out/merge logic is verified by code review only until a second shop exists.
+
+**Same investigation surfaced unrelated dead infrastructure, cleaned up in the same pass:** tracing an unexplained `snips`-named Supabase secret (`supabase secrets list`, predating this session) led back to the abandoned pre-Resend Brevo integration. `snips` and `BREVO_TEMPLATE_GUEST_BOOKING_LINK` were both created at the *exact same timestamp* as the Brevo→Resend migration commit — strong circumstantial evidence `snips` was an accidental stray argument in that original `supabase secrets set` call (Supabase's CLI never exposes plaintext values, so this couldn't be confirmed directly, only inferred). Neither secret, nor `BREVO_API_KEY`, is read by any live logic path — `BREVO_API_KEY` was the one exception still technically wired up, via `_shared/brevo.ts`, imported only by the `notify-waitlist` edge function, which was still deployed (`status: ACTIVE`) but genuinely orphaned — no cron, webhook, or trigger anywhere called it; the real logic has lived in `_shared/notifyWaitlist.ts` since Step 8.7. Full cleanup: deleted the deployed function (`supabase functions delete notify-waitlist`), its source (`supabase/functions/notify-waitlist/`, `_shared/brevo.ts`), its `[functions.notify-waitlist]` block in `config.toml`, and all three secrets.
 
 ---
 
@@ -987,3 +1104,4 @@ These files contain the full project plan and build checklist — read them when
 
 - [`barbershop-booking-app-plan.md`](./barbershop-booking-app-plan.md) — full technical plan (architecture, DB schema, routes, edge functions, RLS strategy, feature list)
 - [`barbershop-build-steps.md`](./barbershop-build-steps.md) — phased build checklist (companion to the plan above)
+- [`onboarding.md`](./onboarding.md) — manual runbook for standing up a new client shop (Supabase Auth invite, shop/role creation, branding, go-live checks). Read before onboarding any new client, or before touching the Invite/signup/reset auth email flows — see "Auth Flow Hardening, Continued" above for why they're now linked.
