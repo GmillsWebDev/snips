@@ -1,4 +1,5 @@
 import { redirect, fail } from '@sveltejs/kit'
+import { createSupabaseAdminClient } from '$lib/server/supabase'
 import type { PageServerLoad, Actions } from './$types'
 
 export type NotificationPrefs = {
@@ -26,30 +27,53 @@ const DEFAULT_PREFS: NotificationPrefs = {
   smsReminders: false,
 }
 
+const CUSTOMER_SELECT = `
+  id,
+  first_name,
+  last_name,
+  phone,
+  customer_notification_preferences (
+    email_confirmations,
+    email_reminders,
+    whatsapp_confirmations,
+    whatsapp_reminders,
+    sms_confirmations,
+    sms_reminders
+  )
+`
+
 export const load: PageServerLoad = async ({ locals }) => {
   const { user } = await locals.safeGetSession()
   if (!user) return redirect(303, '/login')
 
-  const { data: customer, error: customerErr } = await locals.supabase
+  const { data: customerByUserId, error: customerErr } = await locals.supabase
     .from('customers')
-    .select(`
-      id,
-      first_name,
-      last_name,
-      phone,
-      customer_notification_preferences (
-        email_confirmations,
-        email_reminders,
-        whatsapp_confirmations,
-        whatsapp_reminders,
-        sms_confirmations,
-        sms_reminders
-      )
-    `)
+    .select(CUSTOMER_SELECT)
     .eq('user_id', user.id)
-    .single()
+    .maybeSingle()
 
-  if (customerErr || !customer) return redirect(303, '/dashboard')
+  if (customerErr) throw customerErr
+
+  let customer = customerByUserId
+
+  if (!customer && user.email) {
+    const admin = createSupabaseAdminClient()
+    const { data: customerByEmail } = await admin
+      .from('customers')
+      .select(CUSTOMER_SELECT)
+      .eq('email', user.email)
+      .maybeSingle()
+
+    if (customerByEmail) {
+      await admin
+        .from('customers')
+        .update({ user_id: user.id, is_guest: false })
+        .eq('id', customerByEmail.id)
+      customer = customerByEmail
+    }
+  }
+
+  if (!customer) return redirect(303, '/dashboard')
 
   const prefs = Array.isArray(customer.customer_notification_preferences)
     ? customer.customer_notification_preferences[0]

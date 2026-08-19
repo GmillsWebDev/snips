@@ -1,9 +1,9 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { Input, Button } from '$lib/components/ui'
-  import type { ActionData } from './$types'
+  import type { ActionData, PageData } from './$types'
 
-  let { form }: { form: ActionData } = $props()
+  let { data, form }: { data: PageData, form: ActionData } = $props()
   let loading = $state(false)
 </script>
 
@@ -22,6 +22,8 @@
       <div class="auth-card__error">
         {form.error}
       </div>
+    {:else if data.expired}
+      <div class="auth-card__error">That invite link has expired or already been used. Please contact us for a new one.</div>
     {/if}
 
     <form

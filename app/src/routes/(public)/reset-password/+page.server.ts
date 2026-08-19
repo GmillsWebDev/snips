@@ -1,5 +1,6 @@
 
 import { fail, redirect } from '@sveltejs/kit'
+import { postAuthRedirectPath } from '$lib/server/postAuthRedirect'
 import type { Actions } from './$types'
 
 // Actions for handling reset password form submission
@@ -26,14 +27,14 @@ export const actions: Actions = {
     }
 
     // Attempt to update the user's password in Supabase
-    const { error } = await locals.supabase.auth.updateUser({ password })
+    const { data, error } = await locals.supabase.auth.updateUser({ password })
 
     // Handle errors from Supabase
-    if (error) {
-      return fail(400, { error: error.message })
+    if (error || !data.user) {
+      return fail(400, { error: error?.message ?? 'Something went wrong. Please try again.' })
     }
 
-    // Redirect to dashboard on successful password reset
-    return redirect(303, '/dashboard')
+    // Route by role — owners/staff land in /admin, customers in /dashboard
+    return redirect(303, await postAuthRedirectPath(locals.supabase, data.user.id))
   }
 }

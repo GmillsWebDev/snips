@@ -14,5 +14,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
     }
   }
 
-  return redirect(303, type === 'signup' ? '/register?expired=1' : '/forgot-password?expired=1')
+  if (type === 'signup') return redirect(303, '/register?expired=1')
+  if (type === 'invite') return redirect(303, '/login?expired=1')
+  return redirect(303, '/forgot-password?expired=1')
 }
