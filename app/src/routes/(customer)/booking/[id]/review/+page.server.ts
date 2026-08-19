@@ -3,6 +3,7 @@
 import { error, fail, redirect } from '@sveltejs/kit'
 // Import Supabase admin client factory (server-only)
 import { createSupabaseAdminClient } from '$lib/server/supabase'
+import { resolveCustomerRows } from '$lib/server/resolveCustomerIds'
 // Import SvelteKit types for load and actions
 import type { PageServerLoad, Actions } from './$types'
 
@@ -18,36 +19,10 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
   // Create a Supabase admin client (bypasses RLS)
   const admin = createSupabaseAdminClient()
 
-  // Try to find the customer by user_id
-  const { data: customerByUserId } = await admin
-    .from('customers')
-    .select('id')
-    .eq('user_id', user.id)
-    .maybeSingle()
-
-  // Store customerId if found
-  let customerId: string | null = customerByUserId?.id ?? null
-
-  // If not found by user_id, try to find by email (for guest bookings)
-  if (!customerId && user.email) {
-    const { data: customerByEmail } = await admin
-      .from('customers')
-      .select('id')
-      .eq('email', user.email)
-      .maybeSingle()
-
-    // If found by email, update the record to link user_id and mark as not guest
-    if (customerByEmail) {
-      await admin
-        .from('customers')
-        .update({ user_id: user.id, is_guest: false })
-        .eq('id', customerByEmail.id)
-      customerId = customerByEmail.id
-    }
-  }
-
-  // If still no customerId, forbid access
-  if (!customerId) error(403, 'Forbidden')
+  // A person can have one customers row per shop — resolve all of them so a
+  // booking at any shop they've used is recognised as theirs.
+  const customerRows = await resolveCustomerRows(admin, user.id, user.email)
+  if (customerRows.length === 0) error(403, 'Forbidden')
 
   // Fetch the booking and any existing review in a single query
   const { data, error: bookingError } = await admin
@@ -65,7 +40,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
   // If booking not found or error, return 404
   if (bookingError || !data) error(404, 'Booking not found')
   // If booking does not belong to this customer, forbid access
-  if (data.customer_id !== customerId) error(403, 'Forbidden')
+  if (!customerRows.some(row => row.id === data.customer_id)) error(403, 'Forbidden')
 
   // Only allow reviews for completed bookings
   if (data.status !== 'completed') return redirect(303, `/booking/${params.id}`)
@@ -105,15 +80,9 @@ export const actions: Actions = {
     // Create Supabase admin client
     const admin = createSupabaseAdminClient()
 
-    // Find the customer by user_id
-    const { data: customer } = await admin
-      .from('customers')
-      .select('id')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    // If not found, forbid
-    if (!customer) return fail(403, { error: 'Forbidden' })
+    // Resolve every customers row belonging to this person (one per shop)
+    const customerRows = await resolveCustomerRows(admin, user.id, user.email)
+    if (customerRows.length === 0) return fail(403, { error: 'Forbidden' })
 
     // Fetch the booking to ensure it belongs to this customer and is completed
     const { data: booking, error: fetchErr } = await admin
@@ -124,7 +93,7 @@ export const actions: Actions = {
 
     // Handle not found or forbidden
     if (fetchErr || !booking) return fail(404, { error: 'Booking not found' })
-    if (booking.customer_id !== customer.id) return fail(403, { error: 'Forbidden' })
+    if (!customerRows.some(row => row.id === booking.customer_id)) return fail(403, { error: 'Forbidden' })
     if (booking.status !== 'completed') return fail(400, { error: 'Only completed bookings can be reviewed' })
 
     // Insert the review (booking_id, customer_id, rating, comment)
@@ -132,7 +101,7 @@ export const actions: Actions = {
       .from('reviews')
       .insert({
         booking_id:  params.id,
-        customer_id: customer.id,
+        customer_id: booking.customer_id,
         rating,
         comment,
       })

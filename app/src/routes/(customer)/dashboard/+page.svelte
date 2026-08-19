@@ -164,7 +164,9 @@
                   <span class="booking-card__discount-label">Loyalty reward applied</span>
                 {/if}
               </span>
-              <span class="booking-card__barber">with {booking.barberName}</span>
+              <span class="booking-card__barber">
+                with {booking.barberName}{#if data.hasMultipleShops} &middot; {booking.shopName}{/if}
+              </span>
             </div>
 
             <div class="booking-card__footer">
@@ -196,7 +198,9 @@
               <Badge status={booking.status} />
             </div>
 
-            <span class="booking-card__datetime">{booking.date} &middot; {booking.time}</span>
+            <span class="booking-card__datetime">
+              {booking.date} &middot; {booking.time}{#if data.hasMultipleShops} &middot; {booking.shopName}{/if}
+            </span>
 
             <div class="booking-card__footer">
               <a href="/booking/{booking.id}" class="booking-card__link">View details &rarr;</a>
@@ -218,21 +222,23 @@
     {/if}
   {/if}
 
-  {#if data.loyaltyEnabled}
+  {#each data.loyaltyByShop as shopLoyalty (shopLoyalty.shopId)}
     <div class="points-card">
       <div class="points-card__header">
-        <h2 class="points-card__title">Your points</h2>
+        <h2 class="points-card__title">
+          {data.hasMultipleShops ? `Your points — ${shopLoyalty.shopName}` : 'Your points'}
+        </h2>
         <div class="points-balance">
-          <span class="points-balance__number">{data.loyaltyPoints}</span>
+          <span class="points-balance__number">{shopLoyalty.points}</span>
           <span class="points-balance__label">points</span>
         </div>
       </div>
 
-      {#if data.loyaltyPoints === 0 && data.loyaltyLog.length === 0}
+      {#if shopLoyalty.points === 0 && shopLoyalty.log.length === 0}
         <p class="points-card__empty">Complete a booking to start earning points.</p>
-      {:else if data.loyaltyLog.length > 0}
+      {:else if shopLoyalty.log.length > 0}
         <ul class="points-log" role="list">
-          {#each data.loyaltyLog as entry (entry.id)}
+          {#each shopLoyalty.log as entry (entry.id)}
             <li class="points-log__row">
               <span class="points-log__date">{entry.createdAt}</span>
               <span class="points-log__event">{eventLabel(entry.reason)}</span>
@@ -249,7 +255,7 @@
         </ul>
       {/if}
     </div>
-  {/if}
+  {/each}
 </div>
 
 <style>
