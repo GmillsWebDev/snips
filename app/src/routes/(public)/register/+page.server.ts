@@ -3,13 +3,13 @@ import { redirect, fail } from '@sveltejs/kit'
 import type { Actions, PageServerLoad } from './$types'
 
 // Load function to check if user is already authenticated
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
   // Get the current user session (if any)
   const { user } = await locals.safeGetSession()
   // If user is logged in, redirect to dashboard
   if (user) return redirect(303, '/dashboard')
   // Otherwise, render the registration page
-  return {}
+  return { expired: url.searchParams.get('expired') === '1' }
 }
 
 // Actions for handling registration form submission
