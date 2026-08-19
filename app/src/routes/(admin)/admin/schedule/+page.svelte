@@ -139,7 +139,7 @@
 </script>
 
 <svelte:head>
-  <title>Schedule — Snips Admin</title>
+  <title>Schedule — Jottem Admin</title>
 </svelte:head>
 
 <div class="schedule-page">

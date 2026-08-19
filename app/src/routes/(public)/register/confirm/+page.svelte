@@ -1,5 +1,5 @@
 <svelte:head>
-  <title>Check your email — Snips</title>
+  <title>Check your email — Jottem</title>
 </svelte:head>
 
 <div class="auth-page container">

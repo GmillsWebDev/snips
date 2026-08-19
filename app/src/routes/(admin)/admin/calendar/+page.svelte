@@ -146,7 +146,7 @@
 </script>
 
 <svelte:head>
-  <title>Calendar — Snips Admin</title>
+  <title>Calendar — Jottem Admin</title>
 </svelte:head>
 
 <div class="cal-page" style="--mobile-col-count: {mobileColumns}">

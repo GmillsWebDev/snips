@@ -12,7 +12,7 @@
 </script>
 
 <svelte:head>
-  <title>Edit service — Snips Admin</title>
+  <title>Edit service — Jottem Admin</title>
 </svelte:head>
 
 <div class="form-page">

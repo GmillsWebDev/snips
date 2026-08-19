@@ -2,6 +2,7 @@
 import { createAdminClient } from "../_shared/supabase.ts";
 import { sendEmail } from "../_shared/sendEmail.ts";
 import { bookingReminder, getSubject as getReminderSubject } from "../_templates/bookingReminder.ts";
+import { captureError } from "../_shared/sentry.ts";
 
 Deno.serve(async (_req) => {
   try {
@@ -97,6 +98,7 @@ Deno.serve(async (_req) => {
         sent++;
       } catch (err) {
         console.error(`Reminder failed for booking ${booking.id}:`, err);
+        await captureError(err, { function: "send-reminders", bookingId: booking.id });
         failed++;
       }
     }
@@ -106,6 +108,7 @@ Deno.serve(async (_req) => {
     });
   } catch (err) {
     console.error(err);
+    await captureError(err, { function: "send-reminders" });
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
       headers: { "Content-Type": "application/json" },

@@ -1,6 +1,10 @@
 
 import { fail } from '@sveltejs/kit'
-import type { Actions } from './$types'
+import type { Actions, PageServerLoad } from './$types'
+
+export const load: PageServerLoad = ({ url }) => {
+  return { expired: url.searchParams.get('expired') === '1' }
+}
 
 // Actions for handling forgot password form submission
 export const actions: Actions = {

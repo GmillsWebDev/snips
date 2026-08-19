@@ -1,3 +1,12 @@
-# allow crawling everything by default
 User-agent: *
-Disallow:
+Allow: /
+Disallow: /admin/
+Disallow: /dashboard
+Disallow: /account
+Disallow: /booking/
+Disallow: /bookings
+Disallow: /demo
+Disallow: /auth/
+Disallow: /api/
+
+Sitemap: https://jottem.co.uk/sitemap.xml

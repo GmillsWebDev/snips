@@ -46,7 +46,7 @@
 </script>
 
 <svelte:head>
-  <title>Discount Codes — Snips Admin</title>
+  <title>Discount Codes — Jottem Admin</title>
 </svelte:head>
 
 <div class="dc-page">

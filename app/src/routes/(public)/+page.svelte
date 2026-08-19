@@ -6,7 +6,7 @@
 
 <div class="bodyContainer">
     <div class="container">
-	<h1>Welcome to Snips!</h1>
+	<h1>Welcome to Jottem!</h1>
 	<p>Your one-stop solution for seamless appointment scheduling.</p>
 </div>
 </div>

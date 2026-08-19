@@ -35,7 +35,7 @@
 </script>
 
 <svelte:head>
-  <title>Account settings — Snips</title>
+  <title>Account settings — Jottem</title>
 </svelte:head>
 
 <div class="account">

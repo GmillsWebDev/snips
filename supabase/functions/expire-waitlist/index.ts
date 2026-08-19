@@ -1,6 +1,7 @@
 // Cron: 0 8 * * * (runs daily at 8am UTC / 9am London time)
 import { createAdminClient } from "../_shared/supabase.ts";
 import { notifyWaitlist } from "../_shared/notifyWaitlist.ts";
+import { captureError } from "../_shared/sentry.ts";
 
 type ExpiredEntryRow = {
   id: string;
@@ -65,6 +66,7 @@ Deno.serve(async (_req) => {
       expiredCount = expiredEntries.length;
     } catch (err) {
       console.error("[expire-waitlist] Step 1 (expire notified) failed:", err);
+      await captureError(err, { function: "expire-waitlist", step: "1-expire-notified" });
     }
 
     // STEP 2: For each unique (shop_id, service_id, requested_date) group from
@@ -148,11 +150,13 @@ Deno.serve(async (_req) => {
             advancedCount++;
           } catch (err) {
             console.error("[expire-waitlist] Step 2 group failed:", { shopId, serviceId, requestedDate }, err);
+            await captureError(err, { function: "expire-waitlist", step: "2-group", shopId, serviceId, requestedDate });
           }
         }
       }
     } catch (err) {
       console.error("[expire-waitlist] Step 2 (advance FIFO queues) failed:", err);
+      await captureError(err, { function: "expire-waitlist", step: "2-advance-fifo" });
     }
 
     // STEP 3: Mark entries for past dates as 'expired'
@@ -170,6 +174,7 @@ Deno.serve(async (_req) => {
       pastDatesExpiredCount = (data ?? []).length;
     } catch (err) {
       console.error("[expire-waitlist] Step 3 (expire past dates) failed:", err);
+      await captureError(err, { function: "expire-waitlist", step: "3-expire-past-dates" });
     }
 
     // STEP 4: Return a summary response
@@ -183,6 +188,7 @@ Deno.serve(async (_req) => {
     });
   } catch (err) {
     console.error(err);
+    await captureError(err, { function: "expire-waitlist" });
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
       headers: { "Content-Type": "application/json" },
