@@ -7,6 +7,7 @@ export const GET: RequestHandler = async ({ locals }) => {
     .from('shops')
     .select('slug')
     .eq('is_active', true)
+    .neq('slug', 'snips-test')
 
   if (error) throw error
 

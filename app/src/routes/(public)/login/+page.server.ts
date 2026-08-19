@@ -5,9 +5,9 @@ import type { Actions, PageServerLoad } from './$types'
 
 // Honours an explicit redirectTo (e.g. bounced back here from a guarded page);
 // otherwise routes by role — owners/staff to /admin, everyone else to /dashboard.
-async function resolveRedirect(value: string | null, supabase: SupabaseClient, userId: string): Promise<string> {
+function resolveRedirect(value: string | null, supabase: SupabaseClient, userId: string): Promise<string> {
   // Only allow internal paths — must start with / but not // (protocol-relative URLs)
-  if (value && /^\/[^/]/.test(value)) return value
+  if (value && /^\/[^/]/.test(value)) return Promise.resolve(value)
   return postAuthRedirectPath(supabase, userId)
 }
 
