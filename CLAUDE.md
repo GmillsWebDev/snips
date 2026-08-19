@@ -550,13 +550,14 @@ Section 8 is complete (8.1–8.10). Next up: 9+ (multi-barber expansion), plus a
 
 **Auth flow hardening, continued (same branch, 2026-08-19):** signup confirmation and Supabase's Invite flow are now hardened the same way, through the same shared `/auth/confirm` route. Also traced and fixed the real root cause of a live onboarding incident (the first onboarded shop owner couldn't reach `/account`): `login`/`reset-password` redirected every user to the customer `/dashboard` regardless of role, with no `user_roles` check at all — a new `postAuthRedirectPath` helper now routes owners/staff to `/admin/dashboard` instead. Fixed a related `/account` bug along the way (missing email-fallback lookup — the same class of bug `/dashboard` already handled correctly). Triggered a decision on `onboarding.md`'s Step 1: standardised on Supabase's native Invite flow (now hardened) rather than the ad-hoc manual-add-plus-reset workaround that caused the incident. See "Auth Email Flows — Password Reset Hardening" below for full detail.
 
+**Multi-shop customer identity fix, plus dead-code/secrets cleanup (same branch, 2026-08-19):** the `/account` investigation surfaced a deeper, platform-wide gap — every customer-area page assumed a person has at most one `customers` row across the whole platform, when the schema (deliberately) allows one row per shop. Fixed across `/dashboard`, `/account`, and both booking-detail pages via a new `resolveCustomerRows` helper. Separately, tracing an unexplained `snips`-named Supabase secret led to a full cleanup of the abandoned pre-Resend Brevo integration: deleted the dead `notify-waitlist` edge function (deployed but never called by anything), its source, its `config.toml` entry, and three secrets (`snips`, `BREVO_TEMPLATE_GUEST_BOOKING_LINK`, `BREVO_API_KEY`). See "Multi-Shop Customer Identity Fix" below for full detail.
+
 ### Next Session — Pick Up Here
 
 - [ ] **Live-test signup confirmation and the Invite flow end-to-end**, on at least one real device each — only password reset has actually been click-tested with a real link so far (one phone, one mail client). Broader device/mail-client coverage across all three flows (reset, signup, invite) is still worth doing before fully trusting them.
 - [ ] **Place one real end-to-end booking** through `jottem.co.uk/book/<slug>` (confirm the friend's shop already exists first — check against `onboarding.md` if not). Confirm the confirmation email arrives from `mail.jottem.co.uk` with working links, and that accepting it in admin sends the "accepted" email correctly. This is the actual proof the domain/email work holds together, not just that each piece verified in isolation.
 - [ ] **Decide whether the `snips-test` demo shop should still be `is_active = true`.** Found live while testing the new `sitemap.xml` against real data — it's the seed/demo shop from `supabase/seed.sql`, and being active means it's now publicly bookable and shows up in the sitemap for indexing. May be intentional (real client data reusing the slug) or leftover seed data that shouldn't be public before go-live.
 - [ ] Fix missing `favicon.png` — `app.html` references `%sveltekit.assets%/favicon.png`, but only an unused `favicon.svg` exists under `$lib/assets` (never copied to `static/`). Currently 404s.
-- [ ] Investigate the unexplained `snips`-named secret sitting in `supabase secrets list` — predates this session, not yet traced to any code that reads it.
 - [ ] **Google Postmaster Tools domain verification is failing** — clicking "Add domain" shows a brief error toast that vanishes before it can be read, for both `jottem.co.uk` and `mail.jottem.co.uk`, reproduced under 2 separate personal Google accounts (one with an existing GA account linked), in incognito (rules out extensions/cookies). Network tab shows no failing request for the add-domain action itself — only unrelated Google page telemetry (a GA4 beacon, and a 403 from `feedback-pa.clients6.google.com`, Google's internal survey-prompt API, itself unrelated and not fixable on our end). No incident listed on the Google Workspace status dashboard, though it doesn't necessarily cover Postmaster Tools specifically. Parked — retry another day, or raise with Google support if it persists. **DMARC reporting itself is not blocked by this** — `rua=mailto:info@jottem.co.uk` is already live on `_dmarc.mail.jottem.co.uk` (see below), so aggregate reports will flow regardless of whether Postmaster Tools ever verifies.
 
 ---
@@ -784,7 +785,7 @@ The runtime breakdown only shows up visually (fields render as blank/undefined),
 5. Marks notified entries `status = 'notified'`, `expires_at = now() + 24h`, and logs to `notification_log` with `type: 'waitlist'` and `customer_id` (not `booking_id`)
 6. Entire function body wrapped in try/catch, logs to console, never throws
 
-**Legacy `notify-waitlist` function**: an early pre-Resend stub (imports `_shared/brevo.ts`, queries the old `waitlist` table) that predates the real implementation. Left deployed as-is rather than resurrected or deleted — the real logic lives in `_shared/notifyWaitlist.ts` and is called directly from `on-booking-updated`, so this function is dead code, not a live risk.
+**Legacy `notify-waitlist` function — removed 2026-08-19.** Was an early pre-Resend stub (imported `_shared/brevo.ts`, queried the old `waitlist` table) that predated the real implementation; the real logic has always lived in `_shared/notifyWaitlist.ts`, called directly from `on-booking-updated`. Left deployed-but-dead for a while (see "Edge Function & Migration Deployment Hygiene" above), then fully deleted — the function itself (`supabase functions delete notify-waitlist`), its source (`supabase/functions/notify-waitlist/`, `_shared/brevo.ts`), its `[functions.notify-waitlist]` block in `config.toml`, and three secrets traced to the same abandoned Brevo integration: `BREVO_API_KEY` (the only thing still reading it), plus two that had already gone completely unreferenced — `BREVO_TEMPLATE_GUEST_BOOKING_LINK` and a stray secret literally named `snips`. All three were created at the exact same timestamp as the Brevo→Resend migration commit, strongly suggesting `snips` was an accidental stray argument in that original `supabase secrets set` call (the CLI never exposes plaintext values, so this couldn't be confirmed directly — only inferred from the timestamp match and zero code references anywhere in the tree).
 
 **Deployment lesson learned this session:** `get-available-slots` was found deployed from **2026-04-18** — about a month stale, predating both the split-shift refactor (2026-05-04) and the `shop_preferences` buffer_minutes migration (2026-05-09) it depends on, so the live function was silently running pre-refactor logic against a schema mismatch and never blocking out fully-booked days. There's no CI step that redeploys edge functions on merge — check `npx supabase functions list` (`updated_at`) against `git log` on the function's `index.ts` if a deployed function's behaviour doesn't match its source. `expire-pending` and `notify-waitlist` were also found stale (deployed 2026-04-10, never redeployed) during the same audit — flagged, not yet addressed.
 
@@ -1054,6 +1055,47 @@ Wired into both `login/+page.server.ts` (load-time redirect for an already-logge
 - The "Invite user" email template restyled to match the brand (same dark theme as the other two), with its button pointed at `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite&next=/reset-password` — landing an invited owner on the same "set your password" form the recovery flow uses, after which the new role-aware redirect correctly lands them on `/admin/dashboard`.
 
 All three Supabase Auth email flows (password reset, signup confirmation, invite) now share the one hardened `/auth/confirm` route and are immune to the cross-device PKCE issue that started this whole investigation. Only password reset has actually been click-tested on a real device so far — see "Next Session — Pick Up Here" above.
+
+---
+
+### Multi-Shop Customer Identity Fix (2026-08-19)
+
+Sanity-checking the `/account` fix above raised a direct question: since the newly-onboarded owner has no `customers` row (correct — owners don't need one), would he need a *second account* to also use Jottem as a customer somewhere else? The honest answer exposed a real, platform-wide gap: **no second login is ever needed** (`auth.users` is global, not per-shop), but **every customer-area page assumed a person has at most one `customers` row across the entire platform** — when `customers` is deliberately scoped by `shop_id` + `email` (see "Shared Server Utilities" above), meaning a person who's booked at two different Jottem shops legitimately has two rows sharing one `user_id`. Every `.eq('user_id', user.id).single()`/`.maybeSingle()` lookup in the customer area breaks the moment that happens — not "no data," an actual query error, since `.single()`/`.maybeSingle()` are built on "at most one row" and don't handle two gracefully.
+
+Dormant today (only one shop exists), but not hypothetical — it's exactly what happens the moment a second shop shares even one customer with the first, which is the platform's entire growth model.
+
+**Fix: a new shared helper, `$lib/server/resolveCustomerIds.ts`:**
+
+```ts
+export const resolveCustomerRows = async (
+  admin: SupabaseClient,
+  userId: string,
+  email: string | null | undefined
+): Promise<CustomerRow[]> => {
+  const { data: byUserId } = await admin.from('customers').select('id, shop_id, loyalty_points').eq('user_id', userId)
+  const rows: CustomerRow[] = byUserId ?? []
+  if (email) {
+    const { data: byEmail } = await admin.from('customers').select('id, shop_id, loyalty_points').eq('email', email).is('user_id', null)
+    for (const row of byEmail ?? []) {
+      await admin.from('customers').update({ user_id: userId, is_guest: false }).eq('id', row.id)
+      rows.push(row)
+    }
+  }
+  return rows
+}
+```
+
+Returns every `customers` row belonging to a person (one per shop they've used), resolving by `user_id` first and claiming any row only matched by `email` — with `.is('user_id', null)` added as a genuine correctness improvement over the pattern it replaced, so it only ever claims genuinely-unlinked rows rather than any row matching that email regardless of who it's already linked to.
+
+**Wired in everywhere the old single-row pattern existed:**
+
+- **`/dashboard`** — fans out bookings/waitlist/loyalty queries across every shop the person has a `customers` row at, merges and sorts the results into one list. Loyalty renders as one card **per shop** (points don't sum meaningfully across different shops' programmes — `loyaltyByShop: ShopLoyalty[]` replaced the old single `loyaltyEnabled`/`loyaltyPoints`/`loyaltyLog` fields), and booking cards show the shop name once `hasMultipleShops` is true. With one shop, this renders identically to before — the loops just have one iteration.
+- **`/account`** — loads the profile from whichever row is found; **saving propagates to every shop's row** (name/phone are the same person regardless of shop, so they're kept in sync on every save — deliberately simpler than building per-shop-editable profile fields, which nothing has asked for yet). Notification preferences upsert across all rows the same way. No UI changes needed at all — same form, safe underneath.
+- **`/booking/[id]`** and **`/booking/[id]/review`** — ownership checks (`load` and their actions) now check membership across all the person's customer rows (`customerRows.some(row => row.id === booking.customer_id)`) instead of comparing against one resolved id.
+
+**Not live-tested against real multi-shop data** — there's only one shop in production, so the aggregation path has no real second-shop customer to exercise yet. The single-shop path is unchanged in behaviour and typechecks clean; the actual fan-out/merge logic is verified by code review only until a second shop exists.
+
+**Same investigation surfaced unrelated dead infrastructure, cleaned up in the same pass:** tracing an unexplained `snips`-named Supabase secret (`supabase secrets list`, predating this session) led back to the abandoned pre-Resend Brevo integration. `snips` and `BREVO_TEMPLATE_GUEST_BOOKING_LINK` were both created at the *exact same timestamp* as the Brevo→Resend migration commit — strong circumstantial evidence `snips` was an accidental stray argument in that original `supabase secrets set` call (Supabase's CLI never exposes plaintext values, so this couldn't be confirmed directly, only inferred). Neither secret, nor `BREVO_API_KEY`, is read by any live logic path — `BREVO_API_KEY` was the one exception still technically wired up, via `_shared/brevo.ts`, imported only by the `notify-waitlist` edge function, which was still deployed (`status: ACTIVE`) but genuinely orphaned — no cron, webhook, or trigger anywhere called it; the real logic has lived in `_shared/notifyWaitlist.ts` since Step 8.7. Full cleanup: deleted the deployed function (`supabase functions delete notify-waitlist`), its source (`supabase/functions/notify-waitlist/`, `_shared/brevo.ts`), its `[functions.notify-waitlist]` block in `config.toml`, and all three secrets.
 
 ---
 
