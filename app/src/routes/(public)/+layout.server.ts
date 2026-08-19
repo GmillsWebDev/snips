@@ -12,7 +12,7 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
   const { session, user } = await locals.safeGetSession()
 
   // List of routes that should not be accessible to logged-in users
-  const authRoutes = ['/login', '/register', '/forgot-password', '/reset-password']
+  const authRoutes = ['/login', '/register', '/forgot-password']
   // If the user is logged in and tries to access an auth-only page, redirect to dashboard
   if (user && authRoutes.includes(url.pathname)) {
     redirect(303, '/dashboard')
