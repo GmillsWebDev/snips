@@ -546,8 +546,12 @@ Section 8 is complete (8.1–8.10). Next up: 9+ (multi-barber expansion), plus a
 
 **Go-live prep (same branch, 2026-08-17 → 2026-08-18):** first real client onboarding is imminent (a friend, tolerant of rough edges). Renamed the whole platform "Snips" → "Jottem", stood up the real production domain (`jottem.co.uk`) and a properly verified sending subdomain (`mail.jottem.co.uk`) for Resend, added analytics (Google Analytics + Contentsquare), wired Sentry error monitoring across both the app and every edge function, and replaced the placeholder `robots.txt` with a real one plus a dynamically-generated `sitemap.xml`. See "Production Domain & Email Setup — Go-Live Prep" and "Error Monitoring — Sentry (Go-Live Prep)" below for full detail.
 
+**Password reset hardening (branch `release/password-reset-issues`, 2026-08-19):** the first real customer hit a broken password-reset flow the day after go-live (reset emails pointing at `localhost`) — turned into a full audit and fix of both Supabase Auth email flows. Fixed the Auth dashboard's stale Site URL/Redirect URLs, wired custom SMTP (Resend) so Auth emails stop using Supabase's non-production built-in mailer, restyled the reset-password template to match the brand, and found + fixed a real cross-device PKCE bug that broke reset for any user who requested the email on one device and opened it on another (the most likely real-world case for "forgot password"). Verified end-to-end on a real phone. Signup confirmation has the identical underlying bug, deliberately deferred. See "Auth Email Flows — Password Reset Hardening" below for full detail.
+
 ### Next Session — Pick Up Here
 
+- [ ] **Fix signup confirmation's identical cross-device/silent-failure bug.** `(public)/auth/callback/+server.ts` still does a raw PKCE `exchangeCodeForSession` and blindly redirects to `/dashboard` regardless of success — same fix shape as the password-reset one (repoint the "Confirm signup" template at `/auth/confirm` with `type=signup`), except `/auth/confirm`'s failure redirect currently assumes `type=recovery` (sends to `/forgot-password?expired=1`) and needs to branch on `type` before it's safe to reuse for signup. See "Auth Email Flows — Password Reset Hardening" below.
+- [ ] **Broader device/client testing of the password-reset flow** — this session only verified it end-to-end on one real phone via one mail client. Worth a pass across a couple more mail apps/browsers before fully trusting it, per the "we'll do full testing later" note from this session.
 - [ ] **Place one real end-to-end booking** through `jottem.co.uk/book/<slug>` (confirm the friend's shop already exists first — check against `onboarding.md` if not). Confirm the confirmation email arrives from `mail.jottem.co.uk` with working links, and that accepting it in admin sends the "accepted" email correctly. This is the actual proof the domain/email work holds together, not just that each piece verified in isolation.
 - [ ] **Decide whether the `snips-test` demo shop should still be `is_active = true`.** Found live while testing the new `sitemap.xml` against real data — it's the seed/demo shop from `supabase/seed.sql`, and being active means it's now publicly bookable and shows up in the sitemap for indexing. May be intentional (real client data reusing the slug) or leftover seed data that shouldn't be public before go-live.
 - [ ] Fix missing `favicon.png` — `app.html` references `%sveltekit.assets%/favicon.png`, but only an unused `favicon.svg` exists under `$lib/assets` (never copied to `static/`). Currently 404s.
@@ -647,6 +651,8 @@ Used in the branding settings section to show live ratio, badge, and detail text
 | `loyaltyTierReached` | Points balance crosses an active tier threshold on `booking_completed` (Step 8.9) |
 
 All templates use dark-themed inline HTML with brand colour params. No Tailwind, no external CSS.
+
+**Note:** this table covers booking-related emails only, sent via Resend from edge functions. Supabase Auth's own emails (password reset, signup confirmation) are a completely separate system — different mailer, different template editor, different failure modes. See "Auth Email Flows — Password Reset Hardening" below.
 
 **Edge function pattern** (all notification-sending functions follow this):
 1. Check `customer_notification_preferences` — bail if pref is `false`
@@ -978,6 +984,50 @@ Added after a deliberate "is now a good time?" discussion — concluded yes, giv
 - **`src/routes/sitemap.xml/+server.ts`** — generates `sitemap.xml` dynamically from a live query against `shops` (`is_active = true`) on every request, rather than a hand-maintained static file. Includes `/`, plus `/book/{slug}` and `/reviews/{slug}` for every active shop. Deliberately dynamic because this is a multi-tenant app — a static sitemap would need manual editing every time a new client's shop goes live via `onboarding.md`, and would silently go stale the same way this project's edge function deploys have historically gone stale (see "Edge Function & Migration Deployment Hygiene" above). Uses `locals.supabase` (anon-key, RLS-respecting client), same as the public booking page's own query pattern — no admin client needed since this is fully public data.
 - **`static/robots.txt`** — was previously a placeholder (`Disallow:` with nothing after it, i.e. allow everything). Replaced with real rules: disallows `/admin/`, `/dashboard`, `/account`, `/booking/` (the customer-specific booking detail pages — distinct from the public `/book/` flow, which stays crawlable), `/bookings`, `/demo` (a leftover default SvelteKit-scaffold route from `npx sv create`, never deleted, harmless but not real content), `/auth/` (the OAuth/magic-link callback endpoint), and `/api/`. Adds a `Sitemap:` directive pointing at the new endpoint.
 - **Found while verifying against real data:** the `snips-test` seed/demo shop (from `supabase/seed.sql`) is still `is_active = true`, so it appears in the live sitemap output and is publicly bookable right now. Flagged, not resolved — see "Next Session — Pick Up Here" above.
+
+---
+
+### Auth Email Flows — Password Reset Hardening (2026-08-19)
+
+First real customer hit "the password reset email tries to log me into localhost" the day after go-live — turned into a full audit of both Supabase Auth email flows (password reset, signup confirmation). Three separate real bugs found and fixed for password reset; signup confirmation has the identical underlying issue, deliberately deferred (see "Next Session — Pick Up Here" above). Branch `release/password-reset-issues`.
+
+**Root cause #1 — the Auth dashboard's Site URL was still `http://localhost:5173`.** `resetPasswordForEmail`'s own `redirectTo` was already dynamic in code (`${url.origin}/reset-password`, not hardcoded), but Supabase validates `redirectTo` against a separate **Redirect URLs allow-list** in the dashboard — if it's not on the list, Supabase silently ignores it and falls back to Site URL instead. Fixed: Site URL → `https://jottem.co.uk`, added `https://jottem.co.uk/**` to Redirect URLs (kept `http://localhost:5173/**` too, for local dev). **This dashboard setting is entirely separate from the `PUBLIC_APP_URL`/`SITE_URL` Supabase *secrets*** used by edge functions (see "Production Domain & Email Setup" above) — fixing one does not touch the other.
+
+**Root cause #2 — Supabase Auth emails were never actually going through Resend.** `_shared/sendEmail.ts` only covers booking-related emails sent from edge functions (see the note on the Notification System table above); Auth's own emails (confirm signup, reset password) go through Supabase's separate built-in mailer unless custom SMTP is explicitly configured — which it wasn't. The built-in mailer is not meant for production use (very low rate limit, shared/generic sending domain, easily spam-flagged). Fixed by wiring Supabase's custom SMTP settings to Resend, reusing the already-verified `mail.jottem.co.uk` sending domain rather than standing up a second one.
+
+**Reset-password email template restyled** to match the booking emails' dark theme (`#0f0f0f`/`#1a1a1a` card, Jottem wordmark, same font stack). This template lives in the Supabase dashboard's own Email Templates editor (plain HTML + Go template variables like `{{.EMAIL}}`), **not** `_templates/*.ts` — it isn't part of the Resend/edge-function pipeline at all. CTA colour is a fixed `#2d5a27` (`app.css`'s `--color-primary`) rather than a dynamic per-shop colour, since this is a platform-level email with no shop/booking context to pull one from. Signup confirmation's template is still the unstyled Supabase default — deferred along with its flow fix below.
+
+**Root cause #3 — PKCE cross-device redemption failure (the real bug, only found via live testing on a phone).** Supabase's default reset link (`{{ .ConfirmationURL }}`) drives a PKCE code exchange, which requires a `code_verifier` secret stored only in the browser that originally called `resetPasswordForEmail` — i.e. it only works if the same browser/device that requested the reset also clicks the email link. Password reset is exactly the flow most likely to be requested on one device (desktop) and opened on another (phone), so this reliably broke for a real user. Confirmed by elimination, not assumption: mail-app link prescanning was ruled out by manually copy-pasting the link into an incognito window on the phone, which still failed with `"Auth session missing!"` — the signature of the client-side auto-exchange silently failing with no verifier available, not a scanner consuming the token first.
+
+Fixed by switching to Supabase's `{{ .TokenHash }}` plus a new device-agnostic route, `(public)/auth/confirm/+server.ts`:
+
+```ts
+const token_hash = url.searchParams.get('token_hash')
+const type = url.searchParams.get('type') as EmailOtpType | null
+const next = url.searchParams.get('next') ?? '/dashboard'
+
+if (token_hash && type) {
+  const { error } = await locals.supabase.auth.verifyOtp({ type, token_hash })
+  if (!error) return redirect(303, next)
+}
+
+return redirect(303, '/forgot-password?expired=1')
+```
+
+`verifyOtp` establishes the session **server-side**, directly on the response that redirects to `next` — no locally-stored secret required, so it works from any device. The email template's button now links to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password` instead of `{{ .ConfirmationURL }}`. On failure, `/forgot-password` now shows a plain "that link had expired or already been used" notice (`?expired=1`, via a new `load` function) instead of surfacing the raw Supabase SDK error string.
+
+**Gotcha hit while wiring this up — `{{ .SiteURL }}` is a literal string substitution, not a smart join.** Site URL was still set to `https://jottem.co.uk/auth/callback` at this point (a leftover from before `/auth/confirm` existed — see below), so `{{ .SiteURL }}/auth/confirm?...` produced the nested `https://jottem.co.uk/auth/callback/auth/confirm?...` — a 404. Fixed by changing Site URL back to the bare origin (`https://jottem.co.uk`), and making the one thing that actually depended on Site URL carrying a path — the signup-confirmation email's implicit redirect target — explicit in code instead of implicit in dashboard config: `register/+page.server.ts`'s `signUp()` call now passes `options.emailRedirectTo: ${url.origin}/auth/callback` directly, so it no longer depends on what Site URL happens to be set to.
+
+**Gotcha hit right after that — a successful `verifyOtp` still got the user bounced straight past the reset form into `/dashboard`.** `(public)/+layout.server.ts`'s blanket auth-route guard —
+```ts
+const authRoutes = ['/login', '/register', '/forgot-password', '/reset-password']
+if (user && authRoutes.includes(url.pathname)) redirect(303, '/dashboard')
+```
+— included `/reset-password` in its blocklist. Since `verifyOtp` genuinely signs the user in (that's how a recovery token works), the guard saw "authenticated user visiting an auth route" and redirected away before the "set new password" form ever rendered — indistinguishable, from the guard's point of view, from an already-logged-in user circling back to `/login`. Fixed by removing `/reset-password` from that blocklist — being authenticated is the correct, required state on that page (whether via a fresh recovery token or an already-logged-in user choosing to change their password), unlike `/login`/`/register`/`/forgot-password`, which genuinely make no sense once signed in.
+
+**Verified end-to-end on a real phone** after all three fixes: fresh reset email → tapped on mobile → landed on "Set new password" → submitted → redirected to dashboard, logged in with the new password. `npm run check` confirmed clean afterward (the only 2 errors are the pre-existing, unrelated `RingChart.svelte` Chart.js typing issue — see "Error Monitoring — Sentry" above).
+
+**Signup confirmation has the identical underlying weakness, deliberately not yet fixed.** `(public)/auth/callback/+server.ts` still does a raw PKCE `exchangeCodeForSession(code)` and unconditionally `redirect(303, '/dashboard')` regardless of whether the exchange actually succeeded — same cross-device fragility as the reset flow had, and worse: the failure is completely silent (no hash-fragment error even, just a bare bounce to `/login` via the downstream customer-area guard), and there's no "resend confirmation" option anywhere for a new user to recover from it. The fix is the same shape — repoint the "Confirm signup" template at `/auth/confirm?token_hash={{ .TokenHash }}&type=signup&next=/dashboard` — but `/auth/confirm`'s current failure redirect (`/forgot-password?expired=1`) is recovery-specific messaging that would be actively wrong for a failed signup; it needs to branch on `type` (or take an explicit `next_on_error` param) before it's safe to reuse. See "Next Session — Pick Up Here" above.
 
 ---
 
