@@ -113,6 +113,7 @@ export const actions: Actions = {
     const formData = await request.formData()
     const rawWindow = formData.get('booking_window_days')
     const rawBuffer = formData.get('buffer_minutes')
+    const autoAccept = formData.get('auto_accept') === 'on'
 
     const errors: PrefErrors = {}
 
@@ -137,7 +138,7 @@ export const actions: Actions = {
 
     const { error: updateErr } = await admin
       .from('shop_preferences')
-      .update({ booking_window_days: bookingWindowDays, buffer_minutes: bufferMinutes })
+      .update({ auto_accept: autoAccept, booking_window_days: bookingWindowDays, buffer_minutes: bufferMinutes })
       .eq('shop_id', role.shop_id)
 
     if (updateErr) return fail<PrefPayload>(500, { errors: { form: 'Failed to save settings. Please try again.' } })
