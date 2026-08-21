@@ -545,6 +545,8 @@ Steps completed through build checklist:
 
 Section 8 is complete (8.1–8.10). Sections 9–11 (Onboarding Flow, Automated Testing, Code Tidy-Up & Pre-Launch Polish) were added 2026-08-21, ahead of the previously-next multi-barber expansion work — see `barbershop-build-steps.md` for full detail. Old Section 9 (Multi-Barber Expansion) and Section 10 (Payments) are renumbered 12 and 13 accordingly. Next up: 9.1 (decide onboarding approach), plus a deferred admin "manual add to waitlist" enhancement raised but not scheduled.
 
+**Auto-accept + double-booking race fix (branch `feature/bookingAutoAccept`, 2026-08-21):** `auto_accept` had a real backend (on-booking-created already checked it) but no admin control — the settings toggle was a hardcoded disabled "coming soon" stub, and `updatePreferences` never wrote the column. Wired up properly (toggle, action, persisted), and fixed a real bug found while doing it: auto-accept shops were sending customers *two* emails seconds apart (the "request received" confirmation, immediately followed by "accepted" from the status-update webhook) — confirmation email/log is now skipped whenever `auto_accept` is on. Separately, and more seriously: a live concurrency test (two simultaneous guest bookings for the identical slot) proved the "no double-booking" guard rail didn't actually hold — `enforce_booking_no_overlap`'s plain `SELECT EXISTS` check isn't race-safe under READ COMMITTED, and the `create_booking()` advisory-lock function built to close that gap was never called by the app. Fixed with a GiST exclusion constraint (`bookings_no_overlap`, migration `20260821000000_bookings_no_overlap_exclusion.sql`) that makes it physically impossible regardless of code path, plus a friendlier 409 in the booking `confirm` action when it fires. Re-ran the identical concurrent test afterward — one booking succeeded, the other got a clean rejection. See "Booking Auto-Accept & Double-Booking Race Fix" below for full detail.
+
 **Refinement pass (branch `feature/refinement-tidy-up`, ongoing):** working through already-built features for UI/UX and maintainability cleanups ahead of the multi-barber expansion phase (now Section 12), rather than new build-checklist steps. First change: `/admin/settings` split from one 1540-line `+page.svelte` into six panel components — see "Admin Settings Page — Componentised (Refinement Pass)" below.
 
 **Go-live prep (same branch, 2026-08-17 → 2026-08-18):** first real client onboarding is imminent (a friend, tolerant of rough edges). Renamed the whole platform "Snips" → "Jottem", stood up the real production domain (`jottem.co.uk`) and a properly verified sending subdomain (`mail.jottem.co.uk`) for Resend, added analytics (Google Analytics + Contentsquare), wired Sentry error monitoring across both the app and every edge function, and replaced the placeholder `robots.txt` with a real one plus a dynamically-generated `sitemap.xml`. See "Production Domain & Email Setup — Go-Live Prep" and "Error Monitoring — Sentry (Go-Live Prep)" below for full detail.
@@ -1121,6 +1123,42 @@ The root landing page (`(public)/+page.svelte`) had never been properly built �
 **Verified with a real dev-server screenshot** (Playwright, both 1280px desktop and 390px mobile viewports) rather than code review alone — confirmed the dark theme renders correctly (no broken/literal CSS variable text), contrast is readable, the footer stacks cleanly on mobile, and all expected elements are present. Throwaway screenshot scripts and the dev server process were cleaned up afterward, matching the pattern used for every other browser-verified UI change in this file (Pickr, Admin Nav, Admin Settings componentisation).
 
 **Deliberately deferred, not forgotten:** the logo is still a text placeholder (per explicit instruction — a real logo is "in the works"), and the favicon 404 (already tracked above) waits on the same asset. Both are one-line swaps once the logo exists.
+
+---
+
+### Booking Auto-Accept & Double-Booking Race Fix (2026-08-21)
+
+**Auto-accept wired up.** `shop_preferences.auto_accept` already had working backend logic — `on-booking-created` checked it and auto-updated a new booking straight to `accepted`, skipping the owner-alert email — but no admin-facing control: `BookingPreferences.svelte` rendered it as a hardcoded `<Toggle checked={false} disabled>` with a `ComingSoon` badge, and `updatePreferences` never read or wrote the column. Fixed the normal way: a live `Toggle` bound to local `$state` (seeded from `preferences.auto_accept`, re-synced via `$effect` on same-route nav, matching the Waitlist/Notifications pattern), a hidden `auto_accept` input rendered only when on, and `updatePreferences` now reads `formData.get('auto_accept') === 'on'` and includes it in the `shop_preferences` update alongside `booking_window_days`/`buffer_minutes`.
+
+**Bug found while wiring it up: auto-accept shops were double-emailing every customer.** `on-booking-created` always sent the "we've received your request" confirmation email first, *unconditionally* — then, for auto-accept shops, immediately updated the booking to `accepted`. That UPDATE fires `on-booking-updated`'s webhook, whose `handleAccepted` sends its own "your booking is accepted" email. Customers on auto-accept shops were getting both emails seconds apart for what's effectively one event. Fixed by wrapping the confirmation email + its `notification_log` insert in `if (!isAutoAccept)` — auto-accept shops' customers now get exactly one email, the acceptance one, sent by the already-working `handleAccepted` path. Non-auto-accept shops are unchanged.
+
+**Separate, more serious bug found by directly testing the concurrency guarantee.** Before trusting auto-accept with real simultaneous demand, ran an actual concurrency test: two guest booking requests fired at the identical open slot on `snips-test` within ~20ms of each other via two parallel `curl` calls against a local dev instance. **Both succeeded** — two real, fully overlapping `pending` bookings for the same barber, confirmed by querying `bookings` directly.
+
+Root cause: `bookings` has two separate overlap protections from `20260414174423_booking_overlap_protection.sql`, and only one of them was ever actually reachable —
+- `enforce_booking_no_overlap`, a `BEFORE INSERT` trigger running a plain `SELECT EXISTS(...)` check — genuinely active, but **not race-safe** under Postgres's default READ COMMITTED isolation. The SELECT takes no lock; two concurrent transactions can both pass the check before either commits, exactly as observed.
+- `create_booking()`, a Postgres function using `pg_advisory_xact_lock(hashtext(barber_id || start_at))` specifically to close that gap by serialising concurrent requests for the same slot — **never called anywhere in the app.** `(public)/book/[slug]/+page.server.ts`'s `confirm` action does a plain `admin.from('bookings').insert(...)`, not `supabase.rpc('create_booking', ...)`. The lock had been dead code since it was written.
+
+**Fix: a database-level GiST exclusion constraint**, not an app-code fix, so protection doesn't depend on every insert path (current or future — admin manual-add, imports, etc.) remembering to take a lock first:
+
+```sql
+create extension if not exists btree_gist;
+
+alter table public.bookings
+  add constraint bookings_no_overlap
+  exclude using gist (
+    barber_id with =,
+    tstzrange(start_at, end_at, '[)') with &&
+  )
+  where (status in ('pending', 'accepted'));
+```
+
+Migration: `20260821000000_bookings_no_overlap_exclusion.sql`. Before applying, ran a pre-flight query across every shop's bookings for existing overlaps — found none, so the `ALTER TABLE` was guaranteed to succeed against real data (only `snips-test` and one inactive, customer-less real shop exist at this point, which is exactly why this was done now rather than later). `db push` applied cleanly this session with no connection-pooler workaround needed, unlike some earlier migrations documented elsewhere in this file.
+
+`enforce_booking_no_overlap` was deliberately **left in place**, not removed — it still gives an immediate, friendlier `'BOOKING_OVERLAP'`-message error in the common non-racing case (e.g. booking against stale client-side slot data). The exclusion constraint is what actually closes the race; the trigger is just a nicer first line of defence when there's no race to begin with. On a genuine race, the constraint is what fires, surfacing as Postgres error code `23P01`. The `confirm` action's error handling now checks for either (`bookingErr?.code === '23P01' || bookingErr?.message?.includes('BOOKING_OVERLAP')`) and returns `fail(409, { error: 'Sorry, that time slot was just booked by someone else. Please choose another time.' })` instead of the generic 500 it fell back to before.
+
+**Re-verified after the fix, same method:** identical concurrent-request test against a fresh open slot — one request succeeded (`303` redirect to the confirmation page, booking landed as `accepted` via auto-accept), the other got the clean `409`. Confirmed via direct query that only one booking row exists for that slot. All test bookings/customers from both the before and after runs were deleted afterward.
+
+**How the test was actually run, for reproducing this pattern later:** no local Postgres/Docker needed — pointed a second local `vite dev` instance (a spare port, since a dev server was already running) at the real linked Supabase project using `app/.env`'s existing credentials, fetched a genuine open slot from the deployed `get-available-slots` function, then fired two `curl -X POST .../book/<slug>?/confirm` requests in the background (`&` + `wait`) with the `x-sveltekit-action: true` header for a clean JSON response instead of a redirect, identical `service_id`/`start_at`, different guest customer details. Windows `curl` needed `--ssl-revoke-best-effort` against Supabase's endpoints — plain `curl` failed with a `schannel`/CRYPT_E_NO_REVOCATION_CHECK error trying to check certificate revocation, unrelated to the app itself.
 
 ---
 
