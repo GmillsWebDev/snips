@@ -99,22 +99,48 @@ UI/UX and maintainability passes over already-built features, run alongside — 
 
 ---
 
-## 9 — Multi-Barber Expansion
-- [ ] 9.1 Shop settings toggle (`solo` → `multi`)
-- [ ] 9.2 Barber management CRUD
-- [ ] 9.3 Chair management & barber assignment
-- [ ] 9.4 Barber selection step in booking flow (conditional on plan_type)
-- [ ] 9.5 Per-barber schedule & availability management
-- [ ] 9.6 Staff login roles (owner vs barber vs receptionist)
+## 9 — Onboarding Flow
+- [ ] 9.1 Decide onboarding approach (manual vs self-serve vs hybrid)
+- [ ] 9.2 Build agreed onboarding flow
+- [ ] 9.3 Pre-launch security review (RLS audit, edge function cross-shop safety, admin route scoping)
 
 ---
 
-## 10 — Payments (Stripe)
-- [ ] 10.1 Stripe account setup & webhook config
-- [ ] 10.2 Deposit amount setting per service
-- [ ] 10.3 Payment step in booking flow
-- [ ] 10.4 Refund handling on cancellation
-- [ ] 10.5 Revenue reporting in analytics
+## 10 — Automated Testing (Playwright)
+- [ ] 10.1 Playwright setup and CI integration (GitHub Actions)
+- [ ] 10.2 Public booking flow tests
+- [ ] 10.3 Auth flow tests
+- [ ] 10.4 Admin booking action tests
+- [ ] 10.5 Discount and loyalty validation tests
+
+---
+
+## 11 — Code Tidy-Up & Pre-Launch Polish
+- [ ] 11.1 Split `/admin/settings` into dedicated sub-pages (Branding, Schedule, Services, Blocked Slots, Booking Preferences, Loyalty, Waitlist, Notifications)
+- [ ] 11.2 Full mobile responsiveness audit across all pages
+- [ ] 11.3 Dead code removal (unused components, console.logs, redundant helpers — including the `DatePicker.svelte` console.log added during 8.7 debugging)
+- [ ] 11.4 Hardcoded URL sweep (replace any remaining `jottem.netlify.app`/`snips.netlify.app` references with the `SITE_URL` env var)
+- [ ] 11.5 Accessibility pass (focus states, aria labels, WCAG colour contrast across all pages)
+- [ ] 11.6 RLS and edge function security review
+
+---
+
+## 12 — Multi-Barber Expansion
+- [ ] 12.1 Shop settings toggle (`solo` → `multi`)
+- [ ] 12.2 Barber management CRUD
+- [ ] 12.3 Chair management & barber assignment
+- [ ] 12.4 Barber selection step in booking flow (conditional on plan_type)
+- [ ] 12.5 Per-barber schedule & availability management
+- [ ] 12.6 Staff login roles (owner vs barber vs receptionist)
+
+---
+
+## 13 — Payments (Stripe)
+- [ ] 13.1 Stripe account setup & webhook config
+- [ ] 13.2 Deposit amount setting per service
+- [ ] 13.3 Payment step in booking flow
+- [ ] 13.4 Refund handling on cancellation
+- [ ] 13.5 Revenue reporting in analytics
 
 ---
 

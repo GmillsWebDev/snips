@@ -13,11 +13,16 @@
     preferences,
     form,
   }: {
-    preferences: { booking_window_days: number; buffer_minutes: number }
+    preferences: { auto_accept: boolean; booking_window_days: number; buffer_minutes: number }
     form?: BookingPreferencesForm | null
   } = $props()
 
+  let autoAccept = $state(preferences.auto_accept)
   let submitting = $state(false)
+
+  $effect(() => {
+    autoAccept = preferences.auto_accept
+  })
 </script>
 
 <section class="settings-section">
@@ -34,13 +39,21 @@
       }
     }}
   >
-    <!-- Auto-accept (coming soon) -->
+    {#if autoAccept}
+      <input type="hidden" name="auto_accept" value="on" />
+    {/if}
+
+    <!-- Auto-accept -->
     <div class="setting-row">
       <div class="setting-row__info">
-        <span class="setting-row__label">Auto-accept bookings <ComingSoon /></span>
-        <span class="setting-row__desc">Automatically accept all incoming bookings without manual review</span>
+        <span class="setting-row__label">Auto-accept bookings</span>
+        <span class="setting-row__desc">Automatically accept all incoming bookings without manual review. Customers get straight to the "accepted" email — the "we've received your request" email is skipped, since it would otherwise arrive seconds before the acceptance one.</span>
       </div>
-      <Toggle checked={false} disabled label="Auto-accept bookings" />
+      <Toggle
+        checked={autoAccept}
+        onclick={() => { autoAccept = !autoAccept }}
+        label="Auto-accept bookings"
+      />
     </div>
 
     <hr class="divider" />
