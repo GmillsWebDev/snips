@@ -537,12 +537,15 @@ Steps completed through build checklist:
 - [x] 8.8 Mobile-optimised colour picker for branding settings — native `<input type="color">` replaced with Pickr (nano theme) in `ColourRow.svelte`. See "Colour Picker (Pickr)" below.
 - [x] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel — `loyaltyTierReached.ts` template, `/admin/settings` "Notifications" section (with SMS/WhatsApp `ComingSoon` placeholders and a status pill on the Loyalty Points panel), and the actual `on-booking-updated` tier-crossing check. Also fixed two bugs found along the way: `reviewInvite`'s dead `/review/{id}` link, and the never-wired `notification_log.brevo_message_id` (renamed to `resend_message_id` and now populated). See "Loyalty Tier–Reached Notification (Step 8.9)" and "Resend Message ID Tracking" below.
 - [x] 8.10 Admin nav condensed into grouped dropdowns ("Insights": Analytics/Reviews; "Manage": Discount Codes/Services/Schedule/Blocked Slots/Settings) + responsive mobile hamburger menu at a single `1024px` breakpoint. See "Admin Nav — Grouped Dropdowns & Mobile Menu (Step 8.10)" below.
-- [ ] 9+ — Multi-barber expansion
-- [ ] 10+ — Payments (Stripe)
+- [ ] 9+ — Onboarding flow (approach decision, build, pre-launch security review of that path)
+- [ ] 10+ — Automated testing (Playwright)
+- [ ] 11+ — Code tidy-up & pre-launch polish
+- [ ] 12+ — Multi-barber expansion
+- [ ] 13+ — Payments (Stripe)
 
-Section 8 is complete (8.1–8.10). Next up: 9+ (multi-barber expansion), plus a deferred admin "manual add to waitlist" enhancement raised but not scheduled.
+Section 8 is complete (8.1–8.10). Sections 9–11 (Onboarding Flow, Automated Testing, Code Tidy-Up & Pre-Launch Polish) were added 2026-08-21, ahead of the previously-next multi-barber expansion work — see `barbershop-build-steps.md` for full detail. Old Section 9 (Multi-Barber Expansion) and Section 10 (Payments) are renumbered 12 and 13 accordingly. Next up: 9.1 (decide onboarding approach), plus a deferred admin "manual add to waitlist" enhancement raised but not scheduled.
 
-**Refinement pass (branch `feature/refinement-tidy-up`, ongoing):** working through already-built features for UI/UX and maintainability cleanups ahead of Section 9, rather than new build-checklist steps. First change: `/admin/settings` split from one 1540-line `+page.svelte` into six panel components — see "Admin Settings Page — Componentised (Refinement Pass)" below.
+**Refinement pass (branch `feature/refinement-tidy-up`, ongoing):** working through already-built features for UI/UX and maintainability cleanups ahead of the multi-barber expansion phase (now Section 12), rather than new build-checklist steps. First change: `/admin/settings` split from one 1540-line `+page.svelte` into six panel components — see "Admin Settings Page — Componentised (Refinement Pass)" below.
 
 **Go-live prep (same branch, 2026-08-17 → 2026-08-18):** first real client onboarding is imminent (a friend, tolerant of rough edges). Renamed the whole platform "Snips" → "Jottem", stood up the real production domain (`jottem.co.uk`) and a properly verified sending subdomain (`mail.jottem.co.uk`) for Resend, added analytics (Google Analytics + Contentsquare), wired Sentry error monitoring across both the app and every edge function, and replaced the placeholder `robots.txt` with a real one plus a dynamically-generated `sitemap.xml`. See "Production Domain & Email Setup — Go-Live Prep" and "Error Monitoring — Sentry (Go-Live Prep)" below for full detail.
 
