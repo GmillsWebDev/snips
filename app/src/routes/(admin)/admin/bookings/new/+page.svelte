@@ -72,23 +72,25 @@
           <input
             type="date"
             name="date"
-            class="select-input"
+            class="select-input select-input--date"
             value={selectedDate}
             onchange={(e) => onDateChange((e.currentTarget as HTMLInputElement).value)}
             required
           />
-          <select class="select-input select-input--time" bind:value={hour} required>
-            <option value="" disabled selected>Hour</option>
-            {#each hourOptions as h (h)}
-              <option value={h}>{h}</option>
-            {/each}
-          </select>
-          <select class="select-input select-input--time" bind:value={minute} required>
-            <option value="" disabled selected>Min</option>
-            {#each minuteOptions as m (m)}
-              <option value={m}>{m}</option>
-            {/each}
-          </select>
+          <div class="time-group">
+            <select class="select-input select-input--time" bind:value={hour} required>
+              <option value="" disabled selected>Hour</option>
+              {#each hourOptions as h (h)}
+                <option value={h}>{h}</option>
+              {/each}
+            </select>
+            <select class="select-input select-input--time" bind:value={minute} required>
+              <option value="" disabled selected>Min</option>
+              {#each minuteOptions as m (m)}
+                <option value={m}>{m}</option>
+              {/each}
+            </select>
+          </div>
           <input type="hidden" name="time" value={time} />
         </div>
       </section>
@@ -124,9 +126,11 @@
         <p class="form-error">{form.error}</p>
       {/if}
 
-      <Button type="submit" edges="soft" disabled={submitting} loading={submitting}>
-        {submitting ? 'Creating…' : 'Create booking'}
-      </Button>
+      <div class="submit-row">
+        <Button type="submit" edges="soft" disabled={submitting} loading={submitting}>
+          {submitting ? 'Creating…' : 'Create booking'}
+        </Button>
+      </div>
     </form>
 
     <aside class="agenda">
@@ -199,6 +203,12 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
     padding: var(--space-6);
+    /* Grid items default to min-width: auto, which lets an unshrinkable
+       descendant (the .time-group pair below, deliberately flex-shrink: 0)
+       push this whole card wider than its grid track instead of letting
+       .datetime-row wrap. min-width: 0 lets the card actually shrink to
+       the track's real width so wrapping kicks in as intended. */
+    min-width: 0;
   }
 
   .form-section {
@@ -232,7 +242,28 @@
 
   .datetime-row {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-3);
+  }
+
+  /* Lets the row wrap naturally on narrow screens instead of squeezing all
+     three controls to fit — the date input drops to its own line first
+     (it needs the most room), rather than being crushed by the two
+     non-shrinking time selects until it's too small to tap reliably. */
+  .select-input--date {
+    flex: 1 1 160px;
+    min-width: 140px;
+    max-width: 12rem;
+    width: auto;
+  }
+
+  /* Wraps as one unit so hour/minute always land on the same line as each
+     other — flex-wrap on .datetime-row would otherwise wrap them
+     independently, splitting the pair apart on narrow screens. */
+  .time-group {
+    display: flex;
+    gap: var(--space-3);
+    flex: 0 0 auto;
   }
 
   .select-input--time {
@@ -253,6 +284,13 @@
     gap: var(--space-2);
   }
 
+  @media (max-width: 640px) {
+    .segmented {
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
+
   .segmented__option {
     display: inline-flex;
     align-items: center;
@@ -271,6 +309,10 @@
     border-color: var(--color-primary);
     color: var(--color-text);
     background: var(--color-surface-hover);
+  }
+
+  .submit-row {
+    align-self: flex-start;
   }
 
   .form-error {
