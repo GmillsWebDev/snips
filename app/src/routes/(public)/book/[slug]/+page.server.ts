@@ -349,7 +349,17 @@ export const actions: Actions = {
       .select('id')
       .single()
 
-    if (bookingErr || !booking) return fail(500, { error: 'Could not create booking. Please try again.' })
+    if (bookingErr || !booking) {
+      // 'BOOKING_OVERLAP' (P0001) is the pre-insert trigger's friendly check;
+      // 23P01 is the bookings_no_overlap exclusion constraint, which is what
+      // actually catches a genuine race between two simultaneous requests
+      // for the same slot — see 20260821000000_bookings_no_overlap_exclusion.sql
+      const isSlotTaken = bookingErr?.code === '23P01' || bookingErr?.message?.includes('BOOKING_OVERLAP')
+      if (isSlotTaken) {
+        return fail(409, { error: 'Sorry, that time slot was just booked by someone else. Please choose another time.' })
+      }
+      return fail(500, { error: 'Could not create booking. Please try again.' })
+    }
 
     try {
       const bookedDate = new Intl.DateTimeFormat('en-GB', {

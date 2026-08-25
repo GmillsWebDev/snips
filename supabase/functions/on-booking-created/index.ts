@@ -8,6 +8,14 @@ Deno.serve(async (req) => {
     const payload = await req.json();
     const booking = payload.record;
 
+    // Staff-created bookings (manual entries from the admin side) manage their
+    // own status/notification flow directly — this webhook is a no-op for them.
+    if (booking.created_by_staff) {
+      return new Response(JSON.stringify({ skipped: true }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
     const supabase = createAdminClient();
 
     const { data: fullBooking, error } = await supabase
@@ -51,33 +59,41 @@ Deno.serve(async (req) => {
     const colorPrimary = branding?.color_primary ?? "#000000";
     const colorOnPrimary = branding?.color_on_primary ?? "#ffffff";
 
-    let resendMessageId: string | undefined;
+    const isAutoAccept = fullBooking.shop.shop_preferences?.auto_accept ?? false;
 
-    if (prefs?.email_confirmations !== false) {
-      const sendResult = await sendEmail({
-        to: fullBooking.customer.email,
-        subject: getConfirmationSubject({ shopName: fullBooking.shop.name }),
-        html: bookingConfirmation({
-          shopName: fullBooking.shop.name,
-          customerName,
-          serviceName: fullBooking.service.name,
-          appointmentDate,
-          colorPrimary,
-          colorOnPrimary,
-        }),
+    // Auto-accept shops skip the "we've received your request" email entirely —
+    // the status update below fires on-booking-updated's handleAccepted, which
+    // sends the "accepted" email. Sending both would land the customer two
+    // emails seconds apart for what's effectively one event.
+    if (!isAutoAccept) {
+      let resendMessageId: string | undefined;
+
+      if (prefs?.email_confirmations !== false) {
+        const sendResult = await sendEmail({
+          to: fullBooking.customer.email,
+          subject: getConfirmationSubject({ shopName: fullBooking.shop.name }),
+          html: bookingConfirmation({
+            shopName: fullBooking.shop.name,
+            customerName,
+            serviceName: fullBooking.service.name,
+            appointmentDate,
+            colorPrimary,
+            colorOnPrimary,
+          }),
+        });
+        resendMessageId = sendResult.id;
+      }
+
+      await supabase.from("notification_log").insert({
+        booking_id: booking.id,
+        type: "confirmation",
+        channel: "email",
+        status: "sent",
+        resend_message_id: resendMessageId,
       });
-      resendMessageId = sendResult.id;
     }
 
-    await supabase.from("notification_log").insert({
-      booking_id: booking.id,
-      type: "confirmation",
-      channel: "email",
-      status: "sent",
-      resend_message_id: resendMessageId,
-    });
-
-    if (fullBooking.shop.shop_preferences?.auto_accept) {
+    if (isAutoAccept) {
       await supabase
         .from("bookings")
         .update({ status: "accepted" })
