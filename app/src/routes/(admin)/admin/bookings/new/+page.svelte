@@ -8,8 +8,15 @@
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
   let selectedDate = $state(data.agendaDate)
+  let hour = $state('')
+  let minute = $state('')
   let status = $state<'accepted' | 'completed'>('accepted')
   let submitting = $state(false)
+
+  const hourOptions = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
+  const minuteOptions = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'))
+
+  const time = $derived(hour && minute ? `${hour}:${minute}` : '')
 
   $effect(() => {
     selectedDate = data.agendaDate
@@ -70,7 +77,19 @@
             onchange={(e) => onDateChange((e.currentTarget as HTMLInputElement).value)}
             required
           />
-          <input type="time" name="time" class="select-input" required />
+          <select class="select-input select-input--time" bind:value={hour} required>
+            <option value="" disabled selected>Hour</option>
+            {#each hourOptions as h (h)}
+              <option value={h}>{h}</option>
+            {/each}
+          </select>
+          <select class="select-input select-input--time" bind:value={minute} required>
+            <option value="" disabled selected>Min</option>
+            {#each minuteOptions as m (m)}
+              <option value={m}>{m}</option>
+            {/each}
+          </select>
+          <input type="hidden" name="time" value={time} />
         </div>
       </section>
 
@@ -214,6 +233,11 @@
   .datetime-row {
     display: flex;
     gap: var(--space-3);
+  }
+
+  .select-input--time {
+    flex: 0 0 5.5rem;
+    width: auto;
   }
 
   .checkbox-row {
