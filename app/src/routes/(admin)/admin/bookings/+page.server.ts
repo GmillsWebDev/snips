@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
+import { londonDayBounds } from '$lib/utils/london'
 import type { PageServerLoad } from './$types'
 
 export type BookingStatus = 'pending' | 'accepted' | 'rejected' | 'cancelled' | 'completed' | 'no_show'
@@ -47,23 +48,6 @@ function formatTime(iso: string): string {
     hour: '2-digit',
     minute: '2-digit',
   })
-}
-
-function londonDayBounds(dateStr: string): { start: string; end: string } {
-  const probe = new Date(`${dateStr}T12:00:00Z`)
-  const tzPart = new Intl.DateTimeFormat('en-US', {
-    timeZone: TIMEZONE,
-    timeZoneName: 'shortOffset',
-  }).formatToParts(probe).find(p => p.type === 'timeZoneName')?.value ?? 'GMT'
-
-  let offsetStr = '+00:00'
-  const match = tzPart.match(/GMT([+-])(\d+)/)
-  if (match) offsetStr = `${match[1]}${match[2].padStart(2, '0')}:00`
-
-  return {
-    start: new Date(`${dateStr}T00:00:00${offsetStr}`).toISOString(),
-    end:   new Date(`${dateStr}T23:59:59${offsetStr}`).toISOString(),
-  }
 }
 
 export const load: PageServerLoad = async ({ parent, url }) => {

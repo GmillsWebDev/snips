@@ -1,0 +1,314 @@
+<script lang="ts">
+  import { goto } from '$app/navigation'
+  import { enhance } from '$app/forms'
+  import CustomerPicker from '$lib/components/admin/CustomerPicker.svelte'
+  import Button from '$lib/components/ui/Button.svelte'
+  import type { PageData, ActionData } from './$types'
+
+  let { data, form }: { data: PageData; form: ActionData } = $props()
+
+  let selectedDate = $state(data.agendaDate)
+  let status = $state<'accepted' | 'completed'>('accepted')
+  let submitting = $state(false)
+
+  $effect(() => {
+    selectedDate = data.agendaDate
+  })
+
+  function formatPrice(pence: number): string {
+    return `£${(pence / 100).toFixed(2)}`
+  }
+
+  function onDateChange(value: string) {
+    selectedDate = value
+    goto(`?date=${value}`, { keepFocus: true, noScroll: true })
+  }
+</script>
+
+<div class="new-booking-page">
+  <header class="new-booking-page__header">
+    <a href="/admin/bookings" class="back-link">← Back to bookings</a>
+    <h1>New booking</h1>
+  </header>
+
+  <div class="new-booking-page__layout">
+    <form
+      method="POST"
+      action="?/create"
+      class="booking-form"
+      use:enhance={() => {
+        submitting = true
+        return async ({ update }) => {
+          submitting = false
+          await update()
+        }
+      }}
+    >
+      <section class="form-section">
+        <h2 class="form-section__title">Customer</h2>
+        <CustomerPicker />
+      </section>
+
+      <section class="form-section">
+        <h2 class="form-section__title">Service</h2>
+        <select name="serviceId" class="select-input" required>
+          <option value="" disabled selected>Choose a service…</option>
+          {#each data.services as service (service.id)}
+            <option value={service.id}>{service.name} — {service.durationMinutes}min, {formatPrice(service.pricePence)}</option>
+          {/each}
+        </select>
+      </section>
+
+      <section class="form-section">
+        <h2 class="form-section__title">Date &amp; time</h2>
+        <div class="datetime-row">
+          <input
+            type="date"
+            name="date"
+            class="select-input"
+            value={selectedDate}
+            onchange={(e) => onDateChange((e.currentTarget as HTMLInputElement).value)}
+            required
+          />
+          <input type="time" name="time" class="select-input" required />
+        </div>
+      </section>
+
+      <section class="form-section">
+        <h2 class="form-section__title">Status</h2>
+        <div class="segmented" role="radiogroup" aria-label="Booking status">
+          <label class="segmented__option" class:segmented__option--active={status === 'accepted'}>
+            <input type="radio" name="status" value="accepted" checked={status === 'accepted'} onchange={() => { status = 'accepted' }} />
+            Accepted
+          </label>
+          <label class="segmented__option" class:segmented__option--active={status === 'completed'}>
+            <input type="radio" name="status" value="completed" checked={status === 'completed'} onchange={() => { status = 'completed' }} />
+            Completed
+          </label>
+        </div>
+
+        {#if status === 'accepted'}
+          <label class="checkbox-row">
+            <input type="checkbox" name="sendNotification" />
+            Send confirmation email to customer
+          </label>
+        {/if}
+      </section>
+
+      <section class="form-section">
+        <h2 class="form-section__title">Notes</h2>
+        <textarea name="notes" class="textarea" placeholder="Customer-facing notes (optional)" rows="2"></textarea>
+        <textarea name="internalNotes" class="textarea" placeholder="Internal notes, staff only (optional)" rows="2"></textarea>
+      </section>
+
+      {#if form?.error}
+        <p class="form-error">{form.error}</p>
+      {/if}
+
+      <Button type="submit" edges="soft" disabled={submitting} loading={submitting}>
+        {submitting ? 'Creating…' : 'Create booking'}
+      </Button>
+    </form>
+
+    <aside class="agenda">
+      <h2 class="agenda__title">{selectedDate} — this barber's day</h2>
+      {#if data.agenda.length === 0}
+        <p class="agenda__empty">Nothing else booked this day.</p>
+      {:else}
+        <ul class="agenda__list">
+          {#each data.agenda as entry (entry.id)}
+            <li class="agenda__entry agenda__entry--{entry.kind}">
+              <span class="agenda__time">{entry.startTime}–{entry.endTime}</span>
+              <span class="agenda__label">{entry.label}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </aside>
+  </div>
+</div>
+
+<style>
+  .new-booking-page {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: var(--space-8) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+  }
+
+  .new-booking-page__header {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .back-link {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    text-decoration: none;
+
+    &:hover {
+      color: var(--color-text);
+    }
+  }
+
+  .new-booking-page__header h1 {
+    font-size: var(--font-size-2xl);
+    font-weight: 700;
+  }
+
+  .new-booking-page__layout {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: var(--space-6);
+    align-items: start;
+  }
+
+  @media (max-width: 900px) {
+    .new-booking-page__layout {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .booking-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-6);
+  }
+
+  .form-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .form-section__title {
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text-muted);
+  }
+
+  .select-input,
+  .textarea {
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--font-size-sm);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+    color: var(--color-text);
+    width: 100%;
+  }
+
+  .textarea {
+    resize: vertical;
+  }
+
+  .datetime-row {
+    display: flex;
+    gap: var(--space-3);
+  }
+
+  .checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+
+  .segmented {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .segmented__option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    background: var(--color-bg);
+    cursor: pointer;
+    transition: var(--transition);
+  }
+
+  .segmented__option--active {
+    border-color: var(--color-primary);
+    color: var(--color-text);
+    background: var(--color-surface-hover);
+  }
+
+  .form-error {
+    padding: var(--space-3) var(--space-4);
+    background: var(--color-rejected-bg);
+    color: var(--color-rejected-text);
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+  }
+
+  .agenda {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .agenda__title {
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text-muted);
+  }
+
+  .agenda__empty {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-subtle);
+  }
+
+  .agenda__list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .agenda__entry {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+  }
+
+  .agenda__entry--block {
+    background: var(--color-cancelled-bg);
+  }
+
+  .agenda__time {
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .agenda__label {
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+  }
+</style>
