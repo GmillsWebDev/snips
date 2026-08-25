@@ -8,6 +8,14 @@ Deno.serve(async (req) => {
     const payload = await req.json();
     const booking = payload.record;
 
+    // Staff-created bookings (manual entries from the admin side) manage their
+    // own status/notification flow directly — this webhook is a no-op for them.
+    if (booking.created_by_staff) {
+      return new Response(JSON.stringify({ skipped: true }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
     const supabase = createAdminClient();
 
     const { data: fullBooking, error } = await supabase

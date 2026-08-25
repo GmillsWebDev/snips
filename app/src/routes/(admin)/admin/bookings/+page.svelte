@@ -123,8 +123,11 @@
       {/if}
 
       <a href={exportHref} class="export-btn" download>Export CSV</a>
+      <a href="/admin/bookings/new" class="new-booking-btn">New booking</a>
     </div>
   </div>
+
+  <a href="/admin/bookings/new" class="new-booking-fab" aria-label="New booking">+</a>
 
   {#if data.bookings.length === 0}
     <div class="empty-state">
@@ -560,6 +563,63 @@
       border-color: var(--color-text-subtle);
       background: var(--color-surface-hover);
       text-decoration: none;
+    }
+  }
+
+  /* ── New booking entry point ──────────────────────────
+     Desktop: inline text button in the filter bar.
+     Mobile/tablet (<1024px, matching the admin nav's own
+     breakpoint): a fixed circular "+" instead — the filter
+     bar itself still needs its own mobile pass, so reusing
+     the nav's existing cutoff avoids a second one to reconcile
+     later. Plain CSS toggle, no JS breakpoint detection. */
+
+  .new-booking-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    color: var(--color-on-primary);
+    background: var(--color-primary);
+    border: 1px solid var(--color-primary);
+    border-radius: var(--radius-md);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: var(--transition);
+
+    &:hover {
+      background: var(--color-primary-hover);
+      text-decoration: none;
+    }
+  }
+
+  .new-booking-fab {
+    display: none;
+  }
+
+  @media (max-width: 1024px) {
+    .new-booking-btn {
+      display: none;
+    }
+
+    .new-booking-fab {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: fixed;
+      bottom: var(--space-6);
+      left: var(--space-4);
+      width: 3.25rem;
+      height: 3.25rem;
+      border-radius: var(--radius-full);
+      background: var(--color-primary);
+      color: var(--color-on-primary);
+      font-size: var(--font-size-2xl);
+      line-height: 1;
+      text-decoration: none;
+      box-shadow: var(--shadow-md);
+      z-index: 10;
     }
   }
 </style>
