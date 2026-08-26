@@ -94,7 +94,7 @@ UI/UX and maintainability passes over already-built features, run alongside — 
 - [x] Dynamic `sitemap.xml` (`src/routes/sitemap.xml/+server.ts`, generated live from the `shops` table — no manual maintenance as new clients onboard) and a real `robots.txt` (was previously a blanket allow-everything placeholder; now disallows admin/customer/auth/api/scaffold routes, allows public content, points at the sitemap).
 - [x] **`snips-test` demo shop `is_active` decision** — resolved 2026-08-19: kept `is_active = true` deliberately, now doubling as a personal admin+customer testing sandbox; `sitemap.xml`'s query excludes it by slug so it isn't publicly indexed. See CLAUDE.md "Sitemap & robots.txt" / "Multi-Shop Customer Identity Fix".
 - [x] Place one real end-to-end booking through `jottem.co.uk/book/<slug>` — done 2026-08-25, confirmation email confirmed received from the real domain.
-- [ ] Fix missing `favicon.png` (referenced in `app.html`, never added to `static/`)
+- [x] Fixed missing favicon (2026-08-26) — real favicon.io asset set added to `app/static/`, `app.html` wired up with the full `<link>` set + `site.webmanifest`. See CLAUDE.md "Next Session — Pick Up Here" for full detail.
 - [x] Investigate the unexplained `snips`-named secret in `supabase secrets list` — resolved 2026-08-19: traced to the abandoned pre-Resend Brevo integration and deleted along with `BREVO_API_KEY`/`BREVO_TEMPLATE_GUEST_BOOKING_LINK`. See CLAUDE.md "Multi-Shop Customer Identity Fix".
 - [ ] Google Postmaster Tools domain verification is blocked (fails identically on both `jottem.co.uk`/`mail.jottem.co.uk`, 2 Google accounts, incognito — see CLAUDE.md for the full diagnostic trail). Parked, not blocking anything else — DMARC reporting works independently of this.
 
