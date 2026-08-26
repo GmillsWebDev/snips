@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { adminClient } from '../utils/adminClient'
 
 // Reusable Playwright fixture — one shop, one owner, one signed-in customer,
 // one service, and a full week of availability so get-available-slots always
@@ -29,15 +29,6 @@ export interface SeededFixtures {
   ownerUserId: string
   customerUserId: string
   customerId: string
-}
-
-function adminClient() {
-  const url = process.env.PUBLIC_SUPABASE_URL
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !serviceRoleKey) {
-    throw new Error('PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not set — check .env.test / .env.test.local are loaded')
-  }
-  return createClient(url, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } })
 }
 
 async function wipeExistingFixture(admin: ReturnType<typeof adminClient>): Promise<void> {

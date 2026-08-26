@@ -109,10 +109,10 @@ UI/UX and maintainability passes over already-built features, run alongside — 
 
 ## 10 — Automated Testing (Playwright)
 
-**Next up** — decided 2026-08-25; a dedicated branch is being set up ahead of the session. No test framework and no CI of any kind exist in this repo yet (see CLAUDE.md "Edge Function & Migration Deployment Hygiene"), so 10.1 may be worth scoping down to "Playwright installed + one real test passing" before committing to full CI wiring in the same pass.
+Built against a dedicated `jottem-staging` Supabase project (provisioned 2026-08-26 specifically for this — see CLAUDE.md "Staging Environment"), never the live linked project.
 
-- [ ] 10.1 Playwright setup and CI integration (GitHub Actions)
-- [ ] 10.2 Public booking flow tests
+- [x] 10.1 Playwright setup — scoped down as planned to "installed + one real test passing" rather than full CI in the same pass. Real config (`app/playwright.config.ts`), fixture seeding (`app/e2e/seed/seedTestShop.ts`), and a `setup` project that logs in as both roles via the real `/login` form (`app/e2e/auth.setup.ts`). First real test green: guest booking end-to-end (`app/e2e/booking.spec.ts`), verified server-side (real `bookings`/`notification_log` rows checked directly, not just UI state), self-cleaning, reliably repeatable across consecutive runs. CI/GitHub Actions wiring **not yet done** — deliberately deferred per the original scope-down. See CLAUDE.md "Playwright Setup (Section 10.1)" for the two real bugs found and fixed while building this (a test-ordering race, and genuine cold-build flakiness).
+- [ ] 10.2 Public booking flow tests — guest journey done (10.1); signed-in customer booking, discount codes, waitlist, auto-accept vs manual-accept, and the double-booking race test (per the testing plan doc) still to come.
 - [ ] 10.3 Auth flow tests
 - [ ] 10.4 Admin booking action tests
 - [ ] 10.5 Discount and loyalty validation tests
