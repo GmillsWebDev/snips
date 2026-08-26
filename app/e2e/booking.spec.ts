@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { adminClient } from './utils/adminClient'
+import { waitForNotification } from './utils/waitForNotification'
 import { TEST_SHOP_SLUG, SERVICE_NAME } from './seed/seedTestShop'
 
 // P0 §1.1 — guest books an appointment end-to-end. No storageState is set for
@@ -56,12 +57,7 @@ test('guest books an appointment end-to-end', async ({ page }) => {
   expect(booking?.status).toBe('pending')
   expect((booking?.customers as unknown as { email: string } | null)?.email).toBe(guestEmail)
 
-  const { data: notifications, error: notifErr } = await admin
-    .from('notification_log')
-    .select('type, channel, status')
-    .eq('booking_id', bookingId)
-  expect(notifErr).toBeNull()
-  expect(notifications?.some((n) => n.type === 'confirmation' && n.status === 'sent')).toBe(true)
+  expect(await waitForNotification(admin, bookingId!, 'confirmation')).toBe(true)
 
   // Teardown — this test's own booking/notification/customer rows only,
   // never the shared shop/service/availability fixture.

@@ -6,9 +6,7 @@ import {
   CUSTOMER_EMAIL,
   CUSTOMER_PASSWORD,
 } from './seed/seedTestShop'
-
-export const ownerAuthFile = 'e2e/.auth/owner.json'
-export const customerAuthFile = 'e2e/.auth/customer.json'
+import { ownerAuthFile, customerAuthFile } from './utils/authFiles'
 
 // Serial on purpose: login can't succeed until the seed step has created the
 // owner/customer users. fullyParallel defaults to true in playwright.config.ts,

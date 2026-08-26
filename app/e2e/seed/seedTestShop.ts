@@ -116,6 +116,7 @@ export async function seedTestShop(): Promise<SeededFixtures> {
       first_name: 'Playwright',
       last_name: 'Customer',
       email: CUSTOMER_EMAIL,
+      phone: '07700900000',
       is_guest: false,
     })
     .select('id')

@@ -17,6 +17,23 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: 'html',
 
+  // A single `vite preview` process backs every worker (one shared webServer,
+  // not one per worker) — confirmed the hard way: once the suite grew past a
+  // couple of spec files, several workers' page.goto() all hit it at once and
+  // every single one timed out waiting for the initial `load` event, not just
+  // the slow one. Dropping to workers: 2 fixed that, but surfaced a second,
+  // nastier issue: two tests sharing the same storageState file (both admin
+  // action tests logged in as the same seeded owner) run in genuinely
+  // parallel browser contexts loading the identical Supabase session/refresh
+  // token — the accept/reject POST returned normally with no client-visible
+  // error, but the DB write silently never took, consistent with one
+  // context's token rotation invalidating the other's mid-request. Real
+  // tests also hit a real remote Supabase project per request, not a local
+  // mock, which compounds both problems. workers: 1 fixes both at once by
+  // fully serializing — worth revisiting once there's a real CI runner, more
+  // storageState files, and a reason to care about speed over safety.
+  workers: 1,
+
   // Default is 5s — too tight for the very first request or two against a
   // genuinely fresh build+preview server. Confirmed directly: with a warm
   // `build/` dir already on disk, login is fast and reliable every time;
