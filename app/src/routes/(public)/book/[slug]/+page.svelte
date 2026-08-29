@@ -320,6 +320,21 @@
 
 <svelte:head>
   <title>Book an appointment — {shop.name}</title>
+  <meta name="description" content="Book an appointment at {shop.name} online — choose a service, pick a time, and confirm in minutes." />
+  <link rel="canonical" href="{$page.url.origin}{$page.url.pathname}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Book an appointment — {shop.name}" />
+  <meta property="og:description" content="Book an appointment at {shop.name} online — choose a service, pick a time, and confirm in minutes." />
+  <meta property="og:url" content="{$page.url.origin}{$page.url.pathname}" />
+  {#if data.branding?.logo_url}
+    <meta property="og:image" content={data.branding.logo_url} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={data.branding.logo_url} />
+  {:else}
+    <meta name="twitter:card" content="summary" />
+  {/if}
+  <meta name="twitter:title" content="Book an appointment — {shop.name}" />
+  <meta name="twitter:description" content="Book an appointment at {shop.name} online — choose a service, pick a time, and confirm in minutes." />
 </svelte:head>
 
 <div
@@ -433,6 +448,7 @@
                 customer={booking.customer}
                 {appliedDiscount}
                 {appliedLoyaltyReward}
+                cancellationPolicy={data.cancellationPolicy}
                 offers={offerSection}
                 onback={() => {
                   step = booking.customer?.is_guest ? 'customer' : 'datetime'

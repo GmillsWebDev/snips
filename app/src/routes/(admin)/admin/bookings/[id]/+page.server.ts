@@ -520,7 +520,15 @@ async function setBookingStatus(
     .single()
 
   if (fetchErr || !booking) return fail(404, { error: 'Booking not found' })
-  if (booking.status !== expectedStatus) return { success: true }
+  if (booking.status !== expectedStatus) {
+    // Already in the state this action was trying to reach (e.g. a
+    // double-click before the button disabled) — harmless, genuinely
+    // idempotent. Anything else means the booking changed underneath this
+    // request (another tab, another admin, a webhook) — that's a real
+    // conflict and should surface as one, not silently claim success.
+    if (booking.status === newStatus) return { success: true }
+    return fail(409, { error: `This booking is already "${booking.status}" — refresh the page to see its current status.` })
+  }
 
   const { error: updateErr } = await admin
     .from('bookings')

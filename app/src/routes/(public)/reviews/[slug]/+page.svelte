@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from '$app/stores'
   import type { PageData } from './$types'
 
   type StarType = 'full' | 'half' | 'empty'
@@ -7,6 +8,12 @@
 
   const brandColour = $derived(data.branding?.color_primary ?? 'var(--color-primary)')
   const brandOnColour = $derived(data.branding?.color_on_primary ?? '#ffffff')
+
+  const metaDescription = $derived(
+    data.totalReviews > 0
+      ? `See what customers say about ${data.shop.name} — ${data.averageRating}★ average from ${data.totalReviews} review${data.totalReviews === 1 ? '' : 's'}.`
+      : `Read customer reviews for ${data.shop.name}.`
+  )
 
   function starsFor(rating: number): StarType[] {
     const rounded = Math.round(rating * 2) / 2
@@ -26,6 +33,21 @@
 
 <svelte:head>
   <title>Reviews — {data.shop.name}</title>
+  <meta name="description" content={metaDescription} />
+  <link rel="canonical" href="{$page.url.origin}{$page.url.pathname}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Reviews — {data.shop.name}" />
+  <meta property="og:description" content={metaDescription} />
+  <meta property="og:url" content="{$page.url.origin}{$page.url.pathname}" />
+  {#if data.branding?.logo_url}
+    <meta property="og:image" content={data.branding.logo_url} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={data.branding.logo_url} />
+  {:else}
+    <meta name="twitter:card" content="summary" />
+  {/if}
+  <meta name="twitter:title" content="Reviews — {data.shop.name}" />
+  <meta name="twitter:description" content={metaDescription} />
 </svelte:head>
 
 <div class="reviews-page" style="--shop-brand: {brandColour}; --shop-on-brand: {brandOnColour}">

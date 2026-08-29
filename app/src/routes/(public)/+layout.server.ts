@@ -4,6 +4,7 @@
 import { redirect } from '@sveltejs/kit'
 // Import the type for the layout server load function
 import type { LayoutServerLoad } from './$types'
+import { postAuthRedirectPath } from '$lib/server/postAuthRedirect'
 
 // The load function runs on every request to this layout route.
 // It checks if the user is already logged in and prevents access to login/register pages if so.
@@ -13,9 +14,13 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 
   // List of routes that should not be accessible to logged-in users
   const authRoutes = ['/login', '/register', '/forgot-password']
-  // If the user is logged in and tries to access an auth-only page, redirect to dashboard
+  // If the user is logged in and tries to access an auth-only page, redirect
+  // by role — this guard's own redirect() fires before login/register's own
+  // load function ever runs, so hardcoding '/dashboard' here bypassed the
+  // role-aware postAuthRedirectPath logic entirely and sent an already
+  // logged-in owner to the customer dashboard instead of /admin/dashboard.
   if (user && authRoutes.includes(url.pathname)) {
-    redirect(303, '/dashboard')
+    return redirect(303, await postAuthRedirectPath(locals.supabase, user.id))
   }
 
   // Return session and user to the layout

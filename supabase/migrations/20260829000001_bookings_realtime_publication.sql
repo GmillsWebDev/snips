@@ -1,0 +1,13 @@
+-- The admin dashboard subscribes to Realtime postgres_changes on `bookings`
+-- to live-refresh when a booking changes ((admin)/admin/dashboard/+page.svelte),
+-- but `bookings` was never added to the supabase_realtime publication on
+-- either prod or staging — confirmed via `select * from pg_publication_tables
+-- where pubname = 'supabase_realtime'` returning zero rows on both. No
+-- migration ever did this; it was always a manual Database > Replication
+-- dashboard toggle, and nobody ever flipped it. Net effect: the subscription
+-- code runs and .subscribe() succeeds, but no event has ever actually
+-- reached it — the dashboard's live-update feature has likely never worked
+-- in production. Found 2026-08-26 during the jottem-staging baseline pass,
+-- deliberately deferred until P0 Playwright coverage wrapped up (see
+-- barbershop-build-steps.md's Pickup List).
+alter publication supabase_realtime add table public.bookings;

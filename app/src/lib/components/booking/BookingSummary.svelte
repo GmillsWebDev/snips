@@ -28,6 +28,13 @@
     rewardValuePence: number | null
   }
 
+  type CancellationPolicy = {
+    enabled: boolean
+    chargeHours: number
+    blockHours: number
+    wording: string | null
+  }
+
   let {
     shop_name,
     service,
@@ -36,6 +43,7 @@
     customer,
     appliedDiscount = null,
     appliedLoyaltyReward = null,
+    cancellationPolicy = null,
     offers = null,
     onback,
   }: {
@@ -46,6 +54,7 @@
     customer: CustomerDetails
     appliedDiscount?: AppliedDiscount | null
     appliedLoyaltyReward?: AppliedLoyaltyReward | null
+    cancellationPolicy?: CancellationPolicy | null
     offers?: Snippet | null
     onback: () => void
   } = $props()
@@ -152,6 +161,13 @@
     </dl>
   </div>
 </div>
+
+{#if cancellationPolicy?.enabled && cancellationPolicy.wording}
+  <div class="summary__section summary__policy">
+    <h3 class="summary__heading">Cancellation policy</h3>
+    <p class="summary__policy-text">{cancellationPolicy.wording}</p>
+  </div>
+{/if}
 
 {#if formError}
   <p class="summary__error" role="alert">{formError}</p>
@@ -285,5 +301,16 @@
 
   .summary__loyalty-saving {
     font-weight: 600;
+  }
+
+  .summary__policy {
+    margin-bottom: var(--space-4);
+  }
+
+  .summary__policy-text {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    line-height: 1.5;
+    white-space: pre-line;
   }
 </style>

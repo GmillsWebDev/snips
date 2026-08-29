@@ -2,6 +2,7 @@
   import { enhance } from '$app/forms'
   import Button from '$lib/components/ui/Button.svelte'
   import Toggle from '$lib/components/ui/Toggle.svelte'
+  import SettingsSection from '$lib/components/admin/settings/SettingsSection.svelte'
 
   type RewardTier = {
     id: string
@@ -44,6 +45,7 @@
   let showStackWarning = $derived(loyaltyEnabled && perBookingValue > 0 && perPenceValue > 0)
   let addTierSubmitting = $state(false)
   let tierSubmitting = $state<Record<string, boolean>>({})
+  let open = $derived(!!form?.loyaltyErrors || !!form?.tierErrors || !!form?.deleteError)
 
   $effect(() => {
     loyaltyEnabled = preferences.loyalty_enabled
@@ -52,22 +54,27 @@
   })
 </script>
 
-<section class="settings-section">
-  <div class="settings-section__header-row">
-    <h2 class="settings-section__title">Loyalty Points</h2>
-    {#if loyaltyEnabled}
-      <a
-        href="#notifications"
-        class="status-pill"
-        class:status-pill--on={preferences.notify_loyalty_tier_reached}
-        title="Manage in Notifications"
-      >
-        Tier emails: {preferences.notify_loyalty_tier_reached ? 'On' : 'Off'}
-      </a>
-    {/if}
-  </div>
-  <p class="settings-section__subdesc">Reward customers with points when bookings are completed.</p>
+{#snippet tierEmailsPill()}
+  {#if loyaltyEnabled}
+    <a
+      href="#notifications"
+      class="status-pill"
+      class:status-pill--on={preferences.notify_loyalty_tier_reached}
+      title="Manage in Notifications"
+      onclick={(e) => e.stopPropagation()}
+    >
+      Tier emails: {preferences.notify_loyalty_tier_reached ? 'On' : 'Off'}
+    </a>
+  {/if}
+{/snippet}
 
+<SettingsSection
+  title="Loyalty Points"
+  subdesc="Reward customers with points when bookings are completed."
+  headerExtra={tierEmailsPill}
+  enabled={loyaltyEnabled}
+  {open}
+>
   <form
     method="POST"
     action="?/updateLoyalty"
@@ -323,46 +330,9 @@
       </div>
     </div>
   {/if}
-</section>
+</SettingsSection>
 
 <style>
-  .settings-section {
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    padding: var(--space-6);
-    display: flex;
-    flex-direction: column;
-  }
-
-  .settings-section__title {
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--color-text-muted);
-    margin-bottom: var(--space-4);
-  }
-
-  .settings-section__header-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    margin-bottom: var(--space-4);
-
-    .settings-section__title {
-      margin-bottom: 0;
-    }
-  }
-
-  .settings-section__subdesc {
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-    margin-bottom: var(--space-2);
-    line-height: 1.4;
-  }
-
   .settings-section__footer {
     border-top: 1px solid var(--color-border);
     padding-top: var(--space-4);
