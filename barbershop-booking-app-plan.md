@@ -78,9 +78,15 @@ loyalty_points_per_pence      integer NOT NULL DEFAULT 0   -- alternative: 1 poi
 notify_loyalty_tier_reached   boolean NOT NULL DEFAULT true
 waitlist_enabled              boolean NOT NULL DEFAULT false
 waitlist_mode                 text NOT NULL DEFAULT 'fifo'   -- 'fifo' | 'broadcast'
+cancellation_policy_enabled   boolean NOT NULL DEFAULT false
+cancellation_charge_hours     integer NOT NULL DEFAULT 24   -- tier 1: self-cancel still allowed, shows a warning
+cancellation_block_hours      integer NOT NULL DEFAULT 0    -- tier 2: 0 = no hard-block tier; self-cancel disabled entirely within this window
+cancellation_policy_wording   text NULL                     -- admin's own words; no structured charge % (no payment integration to enforce one)
 created_at          timestamptz
 updated_at          timestamptz           -- auto-updated via handle_updated_at() trigger
 ```
+
+> Two-tier cancellation policy (added `20260829000002_cancellation_policy.sql`): `cancellation_charge_hours` gates a confirm-before-cancel warning (self-service still works), `cancellation_block_hours` gates a hard block (self-service disabled entirely, enforced server-side in the customer `cancel` action, not just hidden in the UI). No charge percentage is stored anywhere — there's no payment processing yet, so the "charge" is only ever described in `cancellation_policy_wording` and collected by the shop directly. See CLAUDE.md's "Quick Reference" for the full behaviour and PROJECT-LOG.md for the design discussion.
 
 ### `shop_display_settings`
 ```sql

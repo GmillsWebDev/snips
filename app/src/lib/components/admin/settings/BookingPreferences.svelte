@@ -3,6 +3,7 @@
   import Button from '$lib/components/ui/Button.svelte'
   import Toggle from '$lib/components/ui/Toggle.svelte'
   import ComingSoon from '$lib/components/ui/ComingSoon.svelte'
+  import SettingsSection from '$lib/components/admin/settings/SettingsSection.svelte'
 
   type BookingPreferencesForm = {
     errors?: { form?: string; booking_window_days?: string; buffer_minutes?: string }
@@ -19,15 +20,14 @@
 
   let autoAccept = $state(preferences.auto_accept)
   let submitting = $state(false)
+  let open = $derived(!!form?.errors)
 
   $effect(() => {
     autoAccept = preferences.auto_accept
   })
 </script>
 
-<section class="settings-section">
-  <h2 class="settings-section__title">Booking Preferences</h2>
-
+<SettingsSection title="Booking Preferences" {open}>
   <form
     method="POST"
     action="?/updatePreferences"
@@ -142,27 +142,9 @@
       </Button>
     </div>
   </form>
-</section>
+</SettingsSection>
 
 <style>
-  .settings-section {
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    padding: var(--space-6);
-    display: flex;
-    flex-direction: column;
-  }
-
-  .settings-section__title {
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--color-text-muted);
-    margin-bottom: var(--space-4);
-  }
-
   .settings-section__footer {
     border-top: 1px solid var(--color-border);
     padding-top: var(--space-4);

@@ -448,6 +448,7 @@
                 customer={booking.customer}
                 {appliedDiscount}
                 {appliedLoyaltyReward}
+                cancellationPolicy={data.cancellationPolicy}
                 offers={offerSection}
                 onback={() => {
                   step = booking.customer?.is_guest ? 'customer' : 'datetime'

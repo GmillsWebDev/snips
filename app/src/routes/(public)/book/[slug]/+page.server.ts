@@ -227,7 +227,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
       .single(),
     admin
       .from('shop_preferences')
-      .select('booking_window_days, loyalty_enabled, waitlist_enabled')
+      .select('booking_window_days, loyalty_enabled, waitlist_enabled, cancellation_policy_enabled, cancellation_charge_hours, cancellation_block_hours, cancellation_policy_wording')
       .eq('shop_id', shopRaw.id)
       .single(),
     admin
@@ -286,6 +286,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     branding: brandingResult.data ?? null,
     waitlistEnabled,
     customerWaitlistEntries,
+    cancellationPolicy: {
+      enabled: prefsResult.data?.cancellation_policy_enabled ?? false,
+      chargeHours: prefsResult.data?.cancellation_charge_hours ?? 24,
+      blockHours: prefsResult.data?.cancellation_block_hours ?? 0,
+      wording: prefsResult.data?.cancellation_policy_wording ?? null,
+    },
   }
 }
 

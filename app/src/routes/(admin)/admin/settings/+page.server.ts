@@ -16,6 +16,10 @@ export type ShopPreferences = {
   waitlist_enabled: boolean
   waitlist_mode: 'fifo' | 'broadcast'
   notify_loyalty_tier_reached: boolean
+  cancellation_policy_enabled: boolean
+  cancellation_charge_hours: number
+  cancellation_block_hours: number
+  cancellation_policy_wording: string | null
 }
 
 export type ShopDisplaySettings = {
@@ -65,7 +69,7 @@ export const load: PageServerLoad = async ({ parent }) => {
   ] = await Promise.all([
     admin
       .from('shop_preferences')
-      .select('id, booking_window_days, buffer_minutes, auto_accept, deposit_required, show_shop_page, loyalty_enabled, loyalty_points_per_booking, loyalty_points_per_pence, waitlist_enabled, waitlist_mode, notify_loyalty_tier_reached')
+      .select('id, booking_window_days, buffer_minutes, auto_accept, deposit_required, show_shop_page, loyalty_enabled, loyalty_points_per_booking, loyalty_points_per_pence, waitlist_enabled, waitlist_mode, notify_loyalty_tier_reached, cancellation_policy_enabled, cancellation_charge_hours, cancellation_block_hours, cancellation_policy_wording')
       .eq('shop_id', role.shop_id)
       .single(),
     admin
@@ -323,6 +327,75 @@ export const actions: Actions = {
       .eq('shop_id', role.shop_id)
 
     if (updateErr) return fail(500, { notificationsErrors: { form: 'Failed to save notification settings. Please try again.' } })
+
+    return redirect(303, '/admin/settings?saved=1')
+  },
+
+  updateCancellationPolicy: async ({ request, locals }) => {
+    type CancellationErrors = { form?: string; chargeHours?: string; blockHours?: string; wording?: string }
+
+    const { user } = await locals.safeGetSession()
+    if (!user) return fail<{ cancellationErrors: CancellationErrors }>(403, { cancellationErrors: { form: 'Not authenticated' } })
+
+    const role = await getRole(locals.supabase, user.id)
+    if (!role) return fail<{ cancellationErrors: CancellationErrors }>(403, { cancellationErrors: { form: 'Not authorized' } })
+
+    const formData = await request.formData()
+    const policyEnabled = formData.get('cancellationPolicyEnabled') === 'on'
+    const rawCharge = String(formData.get('cancellationChargeHours') ?? '').trim()
+    const rawBlock = String(formData.get('cancellationBlockHours') ?? '').trim()
+    const wording = String(formData.get('cancellationPolicyWording') ?? '').trim()
+
+    const cancellationErrors: CancellationErrors = {}
+
+    // Deliberately always validated, not gated on policyEnabled — unlike
+    // ?/updateWaitlist's mode radios, these fields are never given the
+    // native `disabled` attribute (only visually muted via
+    // setting-row--muted), specifically so a toggle-off-then-save doesn't
+    // silently reset previously-configured hours/wording back to fallback
+    // values. Since the fields always submit, they can always be validated
+    // normally.
+    const chargeHours = parseInt(rawCharge, 10)
+    if (rawCharge === '' || isNaN(chargeHours) || chargeHours < 0 || chargeHours > 168) {
+      cancellationErrors.chargeHours = 'Must be a whole number between 0 and 168'
+    }
+
+    const blockHours = parseInt(rawBlock, 10)
+    if (rawBlock === '' || isNaN(blockHours) || blockHours < 0 || blockHours > 168) {
+      cancellationErrors.blockHours = 'Must be a whole number between 0 and 168'
+    }
+
+    // block_hours = 0 deliberately means "no hard-block tier" — only
+    // meaningful to compare the two once both parsed cleanly and block is
+    // actually configured.
+    if (!cancellationErrors.chargeHours && !cancellationErrors.blockHours && blockHours > 0 && blockHours > chargeHours) {
+      cancellationErrors.blockHours = 'The block window cannot be further out than the charge window'
+    }
+
+    if (wording.length > 600) {
+      cancellationErrors.wording = 'Must be 600 characters or fewer'
+    }
+
+    if (Object.keys(cancellationErrors).length > 0) {
+      return fail(400, {
+        cancellationErrors,
+        cancellationValues: { chargeHours: rawCharge, blockHours: rawBlock, wording },
+      })
+    }
+
+    const admin = createSupabaseAdminClient()
+
+    const { error: updateErr } = await admin
+      .from('shop_preferences')
+      .update({
+        cancellation_policy_enabled: policyEnabled,
+        cancellation_charge_hours: chargeHours,
+        cancellation_block_hours: blockHours,
+        cancellation_policy_wording: wording || null,
+      })
+      .eq('shop_id', role.shop_id)
+
+    if (updateErr) return fail(500, { cancellationErrors: { form: 'Failed to save cancellation policy. Please try again.' } })
 
     return redirect(303, '/admin/settings?saved=1')
   },

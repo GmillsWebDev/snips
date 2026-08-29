@@ -3,6 +3,7 @@
   import Button from '$lib/components/ui/Button.svelte'
   import ColourRow from '$lib/components/admin/ColourRow.svelte'
   import { getContrastRatio, getContrastRating } from '$lib/utils/contrast'
+  import SettingsSection from '$lib/components/admin/settings/SettingsSection.svelte'
 
   type ClientBranding = {
     id: string
@@ -49,6 +50,7 @@
   let ratioSecondary = $derived(getContrastRatio(pickerSecondary, pickerOnSecondary))
   let contrastPrimary   = $derived(getContrastRating(ratioPrimary))
   let contrastSecondary = $derived(getContrastRating(ratioSecondary))
+  let open = $derived(!!form?.brandingErrors || showContrastWarning)
 
   $effect(() => {
     pickerPrimary     = branding.color_primary
@@ -62,9 +64,7 @@
   })
 </script>
 
-<section class="settings-section">
-  <h2 class="settings-section__title">Branding</h2>
-
+<SettingsSection title="Branding" {open}>
   <form
     method="POST"
     action="?/updateBranding"
@@ -189,27 +189,9 @@
       </Button>
     </div>
   </form>
-</section>
+</SettingsSection>
 
 <style>
-  .settings-section {
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    padding: var(--space-6);
-    display: flex;
-    flex-direction: column;
-  }
-
-  .settings-section__title {
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--color-text-muted);
-    margin-bottom: var(--space-4);
-  }
-
   .settings-section__footer {
     border-top: 1px solid var(--color-border);
     padding-top: var(--space-4);
