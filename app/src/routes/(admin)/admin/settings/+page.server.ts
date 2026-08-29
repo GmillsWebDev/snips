@@ -332,7 +332,7 @@ export const actions: Actions = {
   },
 
   updateCancellationPolicy: async ({ request, locals }) => {
-    type CancellationErrors = { form?: string; chargeHours?: string; blockHours?: string }
+    type CancellationErrors = { form?: string; chargeHours?: string; blockHours?: string; wording?: string }
 
     const { user } = await locals.safeGetSession()
     if (!user) return fail<{ cancellationErrors: CancellationErrors }>(403, { cancellationErrors: { form: 'Not authenticated' } })
@@ -370,6 +370,10 @@ export const actions: Actions = {
     // actually configured.
     if (!cancellationErrors.chargeHours && !cancellationErrors.blockHours && blockHours > 0 && blockHours > chargeHours) {
       cancellationErrors.blockHours = 'The block window cannot be further out than the charge window'
+    }
+
+    if (wording.length > 600) {
+      cancellationErrors.wording = 'Must be 600 characters or fewer'
     }
 
     if (Object.keys(cancellationErrors).length > 0) {

@@ -4,8 +4,10 @@
   import Toggle from '$lib/components/ui/Toggle.svelte'
   import SettingsSection from '$lib/components/admin/settings/SettingsSection.svelte'
 
+  const WORDING_MAX_LENGTH = 600
+
   type CancellationPolicyForm = {
-    cancellationErrors?: { form?: string; chargeHours?: string; blockHours?: string }
+    cancellationErrors?: { form?: string; chargeHours?: string; blockHours?: string; wording?: string }
     cancellationValues?: { chargeHours: string; blockHours: string; wording: string }
   }
 
@@ -25,9 +27,11 @@
   let policyEnabled = $state(preferences.cancellation_policy_enabled)
   let submitting = $state(false)
   let open = $derived(!!form?.cancellationErrors)
+  let wordingValue = $state(form?.cancellationValues?.wording ?? (preferences.cancellation_policy_wording ?? ''))
 
   $effect(() => {
     policyEnabled = preferences.cancellation_policy_enabled
+    wordingValue = form?.cancellationValues?.wording ?? (preferences.cancellation_policy_wording ?? '')
   })
 </script>
 
@@ -135,14 +139,25 @@
         Shown to customers when booking and when cancelling. Describe the actual consequence in your own words — e.g. "A 50%
         charge applies within 24 hours. Cancellations within 6 hours must be made by phone on 01234 567890."
       </span>
+      <span
+        class="char-counter"
+        class:char-counter--near-limit={wordingValue.length >= WORDING_MAX_LENGTH * 0.9}
+      >
+        {wordingValue.length} / {WORDING_MAX_LENGTH}
+      </span>
       <textarea
         id="cancellationPolicyWording"
         name="cancellationPolicyWording"
         class="policy-textarea"
+        class:policy-textarea--error={form?.cancellationErrors?.wording}
         placeholder="Describe your cancellation policy for customers…"
         rows="3"
-        value={form?.cancellationValues?.wording ?? (preferences.cancellation_policy_wording ?? '')}
+        maxlength={WORDING_MAX_LENGTH}
+        bind:value={wordingValue}
       ></textarea>
+      {#if form?.cancellationErrors?.wording}
+        <p class="field-error">{form.cancellationErrors.wording}</p>
+      {/if}
     </div>
 
     {#if form?.cancellationErrors?.form}
@@ -246,6 +261,17 @@
     }
   }
 
+  .char-counter {
+    align-self: flex-end;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+
+  .char-counter--near-limit {
+    color: var(--color-pending-text);
+    font-weight: 600;
+  }
+
   .policy-textarea {
     width: 100%;
     padding: var(--space-2) var(--space-3);
@@ -258,6 +284,15 @@
     resize: vertical;
     min-height: 5rem;
     box-sizing: border-box;
+
+    &:focus {
+      outline: none;
+      border-color: var(--color-primary);
+    }
+
+    &--error {
+      border-color: var(--color-rejected-text);
+    }
   }
 
   .field-error {
