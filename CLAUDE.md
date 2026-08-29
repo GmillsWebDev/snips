@@ -653,7 +653,7 @@ Two separate Sentry projects: `jottem-app` (SvelteKit, `PUBLIC_SENTRY_DSN`) and 
 
 See `barbershop-build-steps.md` for the full phased checklist and exactly what's done/next, and `PROJECT-LOG.md` for the story behind each shipped feature.
 
-**Active branch:** `feature/PlaywrightTesting` — Section 10 (automated testing). All 8 P0 critical journeys are green. See `barbershop-build-steps.md`'s Pickup List for where to resume (rest of Section 10, then the `supabase_realtime` fix, then CI wiring).
+**Active branch:** `feature/PlaywrightTesting` — Section 10 (automated testing). All 8 P0 critical journeys are green, and the `supabase_realtime` gap is fixed (two stacked bugs — missing publication membership, then a missing realtime auth-token sync — see PROJECT-LOG.md). See `barbershop-build-steps.md`'s Pickup List for where to resume (rest of Section 10, then CI wiring).
 
 ---
 
@@ -663,5 +663,6 @@ These files contain the full project plan, build checklist, and narrative histor
 
 - [`barbershop-booking-app-plan.md`](./barbershop-booking-app-plan.md) — full technical plan (architecture, DB schema, routes, edge functions, RLS strategy, feature list)
 - [`barbershop-build-steps.md`](./barbershop-build-steps.md) — phased build checklist (companion to the plan above) and the active pickup list
+- [`jottem-playwright-testing-plan.md`](./jottem-playwright-testing-plan.md) — the Section 10 (Playwright) testing checklist, organised by user journey/functional area, with per-item tick-off progress. Deliberately overlaps with `barbershop-build-steps.md`'s own Section 10 tracking — kept as a separate, finer-grained checklist since that's more useful while actually writing tests
 - [`PROJECT-LOG.md`](./PROJECT-LOG.md) — narrative history: session write-ups, bugs found and fixed, gotchas, and decision rationale. Read on demand, not every session
 - [`onboarding.md`](./onboarding.md) — manual runbook for standing up a new client shop (Supabase Auth invite, shop/role creation, branding, go-live checks). Read before onboarding any new client, or before touching the Invite/signup/reset auth email flows
