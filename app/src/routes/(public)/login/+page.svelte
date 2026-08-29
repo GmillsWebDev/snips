@@ -1,10 +1,11 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
-  import { Input, Button } from '$lib/components/ui'
+  import { Input, Button, Turnstile } from '$lib/components/ui'
   import type { ActionData, PageData } from './$types'
 
   let { data, form }: { data: PageData, form: ActionData } = $props()
   let loading = $state(false)
+  let turnstileToken = $state('')
 </script>
 
 <svelte:head>
@@ -57,7 +58,13 @@
         Forgot your password?
       </a>
 
-      <Button type="submit" {loading}>
+      {#if data.turnstileEnabled}
+        {#key form}
+          <Turnstile siteKey={data.turnstileSiteKey} bind:token={turnstileToken} />
+        {/key}
+      {/if}
+
+      <Button type="submit" {loading} disabled={data.turnstileEnabled && !turnstileToken}>
         Sign in
       </Button>
     </form>

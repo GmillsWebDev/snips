@@ -3,6 +3,7 @@ import type { PageServerLoad, Actions } from './$types'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
 import { resolveCustomer } from '$lib/server/resolveCustomer'
 import { resolveChair } from '$lib/server/resolveChair'
+import { verifyTurnstile } from '$lib/server/verifyTurnstile'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type RewardTier = {
@@ -300,6 +301,11 @@ export const actions: Actions = {
     const form = await request.formData()
     const parsed = parseBookingForm(form)
     if (!parsed) return fail(400, { error: 'Missing required booking details.' })
+
+    const turnstileToken = form.get('cf-turnstile-response') as string | null
+    if (!(await verifyTurnstile(turnstileToken))) {
+      return fail(400, { error: 'Verification failed. Please try again.' })
+    }
 
     const {
       service_id, start_at, first_name, last_name, email, phone,

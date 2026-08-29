@@ -3,6 +3,7 @@
   import { page } from '$app/stores'
   import { enhance } from '$app/forms'
   import Button from '$lib/components/ui/Button.svelte'
+  import Turnstile from '$lib/components/ui/Turnstile.svelte'
   import type { CustomerDetails } from '$lib/components/booking/CustomerDetails.svelte'
 
   type Service = {
@@ -44,6 +45,8 @@
     appliedDiscount = null,
     appliedLoyaltyReward = null,
     cancellationPolicy = null,
+    turnstileEnabled = false,
+    turnstileSiteKey = '',
     offers = null,
     onback,
   }: {
@@ -55,11 +58,14 @@
     appliedDiscount?: AppliedDiscount | null
     appliedLoyaltyReward?: AppliedLoyaltyReward | null
     cancellationPolicy?: CancellationPolicy | null
+    turnstileEnabled?: boolean
+    turnstileSiteKey?: string
     offers?: Snippet | null
     onback: () => void
   } = $props()
 
   let submitting = $state(false)
+  let turnstileToken = $state('')
 
   let formError = $derived(($page.form as { error?: string } | null)?.error ?? null)
 
@@ -207,9 +213,20 @@
     {@render offers()}
   {/if}
 
+  {#if turnstileEnabled}
+    {#key $page.form}
+      <Turnstile siteKey={turnstileSiteKey} bind:token={turnstileToken} />
+    {/key}
+  {/if}
+
   <div class="confirm-actions">
     <Button edges="soft" variant="secondary" type="button" onclick={onback}>Back</Button>
-    <Button edges="soft" type="submit" disabled={submitting} loading={submitting}>
+    <Button
+      edges="soft"
+      type="submit"
+      disabled={submitting || (turnstileEnabled && !turnstileToken)}
+      loading={submitting}
+    >
       Confirm booking
     </Button>
   </div>

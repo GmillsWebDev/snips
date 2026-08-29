@@ -449,6 +449,8 @@
                 {appliedDiscount}
                 {appliedLoyaltyReward}
                 cancellationPolicy={data.cancellationPolicy}
+                turnstileEnabled={data.turnstileEnabled}
+                turnstileSiteKey={data.turnstileSiteKey}
                 offers={offerSection}
                 onback={() => {
                   step = booking.customer?.is_guest ? 'customer' : 'datetime'
