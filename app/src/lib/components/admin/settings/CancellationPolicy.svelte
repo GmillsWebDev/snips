@@ -2,6 +2,7 @@
   import { enhance } from '$app/forms'
   import Button from '$lib/components/ui/Button.svelte'
   import Toggle from '$lib/components/ui/Toggle.svelte'
+  import SettingsSection from '$lib/components/admin/settings/SettingsSection.svelte'
 
   type CancellationPolicyForm = {
     cancellationErrors?: { form?: string; chargeHours?: string; blockHours?: string }
@@ -23,20 +24,19 @@
 
   let policyEnabled = $state(preferences.cancellation_policy_enabled)
   let submitting = $state(false)
+  let open = $derived(!!form?.cancellationErrors)
 
   $effect(() => {
     policyEnabled = preferences.cancellation_policy_enabled
   })
 </script>
 
-<section class="settings-section">
-  <h2 class="settings-section__title">Cancellation Policy</h2>
-  <p class="settings-section__subdesc">
-    Set how close to an appointment customers can cancel it themselves, and describe what happens if they cancel late. There's no
-    payment processing in Jottem yet, so any charge described here has to be collected by you directly — the app can only enforce
-    the timing and show customers what to expect.
-  </p>
-
+<SettingsSection
+  title="Cancellation Policy"
+  subdesc="Set how close to an appointment customers can cancel it themselves, and describe what happens if they cancel late. There's no payment processing in Jottem yet, so any charge described here has to be collected by you directly — the app can only enforce the timing and show customers what to expect."
+  enabled={policyEnabled}
+  {open}
+>
   <form
     method="POST"
     action="?/updateCancellationPolicy"
@@ -155,34 +155,9 @@
       </Button>
     </div>
   </form>
-</section>
+</SettingsSection>
 
 <style>
-  .settings-section {
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    padding: var(--space-6);
-    display: flex;
-    flex-direction: column;
-  }
-
-  .settings-section__title {
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--color-text-muted);
-    margin-bottom: var(--space-4);
-  }
-
-  .settings-section__subdesc {
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-    margin-bottom: var(--space-2);
-    line-height: 1.4;
-  }
-
   .settings-section__footer {
     border-top: 1px solid var(--color-border);
     padding-top: var(--space-4);

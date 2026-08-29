@@ -1,11 +1,10 @@
 <script lang="ts">
   import Toggle from '$lib/components/ui/Toggle.svelte'
   import ComingSoon from '$lib/components/ui/ComingSoon.svelte'
+  import SettingsSection from '$lib/components/admin/settings/SettingsSection.svelte'
 </script>
 
-<section class="settings-section">
-  <h2 class="settings-section__title">Display Settings</h2>
-
+<SettingsSection title="Display Settings">
   <!-- Info panel toggle (coming soon) -->
   <div class="setting-row">
     <div class="setting-row__info">
@@ -37,27 +36,9 @@
     </div>
     <input type="date" class="date-input" disabled />
   </div>
-</section>
+</SettingsSection>
 
 <style>
-  .settings-section {
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    padding: var(--space-6);
-    display: flex;
-    flex-direction: column;
-  }
-
-  .settings-section__title {
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--color-text-muted);
-    margin-bottom: var(--space-4);
-  }
-
   .divider {
     border: none;
     border-top: 1px solid var(--color-border);
