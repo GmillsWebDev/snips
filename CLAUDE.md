@@ -653,7 +653,7 @@ Two separate Sentry projects: `jottem-app` (SvelteKit, `PUBLIC_SENTRY_DSN`) and 
 
 See `barbershop-build-steps.md` for the full phased checklist and exactly what's done/next, and `PROJECT-LOG.md` for the story behind each shipped feature.
 
-**Active branch:** `feature/PlaywrightTesting` — Section 10 (automated testing). P0 critical journeys are 6 of 8 green. See `barbershop-build-steps.md`'s Pickup List for where to resume.
+**Active branch:** `feature/PlaywrightTesting` — Section 10 (automated testing). All 8 P0 critical journeys are green. See `barbershop-build-steps.md`'s Pickup List for where to resume (rest of Section 10, then the `supabase_realtime` fix, then CI wiring).
 
 ---
 
