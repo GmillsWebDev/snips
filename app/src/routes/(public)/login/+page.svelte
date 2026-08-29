@@ -64,7 +64,7 @@
         {/key}
       {/if}
 
-      <Button type="submit" {loading} disabled={data.turnstileEnabled && !turnstileToken}>
+      <Button type="submit" {loading} disabled={loading || (data.turnstileEnabled && !turnstileToken)}>
         Sign in
       </Button>
     </form>
