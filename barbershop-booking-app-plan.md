@@ -112,6 +112,17 @@ color_on_secondary text NOT NULL DEFAULT '#ffffff'   -- text on secondary backgr
 
 > All four colour columns are full hex strings with `#` prefix. The admin branding settings page validates and normalises 3-digit shorthand before writing. A WCAG AA contrast checker (`$lib/utils/contrast.ts`) warns the admin when either colour pair falls below 4.5:1.
 
+### `platform_feature_flags`
+```sql
+id          uuid PK
+key         text UNIQUE NOT NULL
+enabled     boolean NOT NULL DEFAULT true
+description text
+updated_at  timestamptz
+```
+
+> Added `20260829000003_platform_feature_flags.sql`, in progress on branch `feature/cloudeflare` — not yet merged. Platform-wide (not shop-scoped), no RLS policies at all — read only via the service-role admin client, since this is an ops-level kill switch (e.g. "disable Turnstile without a redeploy if Cloudflare itself is degraded"), not a shop-owner setting like `shop_preferences`. Currently one row: `turnstile_enabled`. See CLAUDE.md's "Bot Protection" Quick Reference entry and PROJECT-LOG.md for the full design and current (blocked) status.
+
 ### `client_types`
 ```sql
 id         uuid PK
