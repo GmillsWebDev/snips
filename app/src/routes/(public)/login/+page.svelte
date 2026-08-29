@@ -33,6 +33,10 @@
         loading = true
         return async ({ update }) => {
           loading = false
+          // Turnstile tokens are single-use — clear it so a failed submit can't
+          // silently retry with the already-consumed token before the widget
+          // (remounted below via {#key form}) has issued a fresh one.
+          turnstileToken = ''
           await update()
         }
       }}

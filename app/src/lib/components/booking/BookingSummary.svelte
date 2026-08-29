@@ -186,6 +186,10 @@
     submitting = true
     return async ({ update }) => {
       await update()
+      // Turnstile tokens are single-use — clear it so a failed submit can't
+      // silently retry with the already-consumed token before the widget
+      // (remounted above via {#key $page.form}) has issued a fresh one.
+      turnstileToken = ''
       submitting = false
     }
   }}
