@@ -39,20 +39,20 @@ Deliberately kept as a live, tickable checklist alongside `barbershop-build-step
 - [ ] Date & time picker — **both** the custom mobile swipeable strip (≤640px) and the desktop paged view; this was hand-built and is a strong regression candidate
 - [ ] Fully booked date → "Join waitlist" card, signed-in only
 - [x] Customer details step, guest and logged-in paths — guest path in `booking.spec.ts`, logged-in path in `customerBooking.spec.ts`
-- [ ] Discount code entry: valid, invalid, expired
+- [x] Discount code entry: valid, invalid, expired — `app/e2e/discountCodes.spec.ts`, plus a fourth test proving a validated code actually applies to a real booking (`discount_amount_pence`, `times_used`, `discount_code_uses`)
 - [ ] Confirmation page content *(booking.spec.ts/customerBooking.spec.ts verify the resulting DB rows, not the confirmation page's own rendered content)*
 - [x] Guest magic-link email → click → correct landing — `app/e2e/guestMagicLink.spec.ts` (via `generateLink()`, not a real click — see §0)
-- [ ] Auto-accept vs manual-accept shops produce the correct status and email in each case
-- [ ] Double-booking race condition — best as an API-level test (two concurrent requests against the `confirm` action, assert one success/one `409`), reusing the pattern you already proved manually rather than trying to simulate it with two browser tabs
+- [x] Auto-accept vs manual-accept shops produce the correct status and email in each case — `app/e2e/autoAcceptVsManual.spec.ts`. Real bug found in the *test* while building it (not the app): checking `bookings.status` immediately after the confirm redirect raced the async status flip inside `on-booking-created` — needed a poll helper (`waitForBookingStatus.ts`), same class of gap `waitForNotification.ts` already existed for.
+- [x] Double-booking race condition — `app/e2e/doubleBookingRace.spec.ts`, API-level via `Promise.all` against `confirm`, per the recommendation below. Two real gotchas found: SvelteKit's CSRF check rejects Playwright's standalone `request` fixture without an explicit `Origin` header, and a success response is `type: 'redirect'` (the action always redirects), not `type: 'success'` as CLAUDE.md's generic fetch-action pattern would suggest.
 
 ## 3. Auth flows
 
 - [x] Register → confirm → login — `app/e2e/registerConfirmLogin.spec.ts`
-- [ ] Redirect logic: unauthenticated → stays on `/login`; logged-in owner hitting `/login` → `/admin/dashboard`; logged-in customer → `/dashboard`
+- [x] Redirect logic: unauthenticated → stays on `/login`; logged-in owner hitting `/login` → `/admin/dashboard`; logged-in customer → `/dashboard` — `app/e2e/authRedirectLogic.spec.ts`. **Found and fixed a real, live bug**: `(public)/+layout.server.ts` had its own separate, never-updated auth-route guard hardcoding `redirect(303, '/dashboard')`, which fired *before* login/register's own already-correct role-aware redirect ever got a chance to run — an already-logged-in owner hitting `/login` was dropped onto the customer dashboard. See PROJECT-LOG.md "Section 10.3" for the full story.
 - [x] Forgot → reset → correct role dashboard (this exact bug shipped once — good regression test) — `app/e2e/forgotPasswordReset.spec.ts`, run against the owner role specifically since that's where the regression happened
-- [ ] Invite flow → set password → `/admin/dashboard`
-- [ ] Route guards: customer blocked from `/admin/*`, unauthenticated redirected with `redirectTo` honoured post-login
-- [ ] Sign out clears session correctly
+- [x] Invite flow → set password → `/admin/dashboard` — `app/e2e/inviteFlow.spec.ts`
+- [x] Route guards: customer blocked from `/admin/*` (real `403` + real `+error.svelte`, not a redirect), unauthenticated redirected with `redirectTo` honoured — covered by `authRedirectLogic.spec.ts`
+- [x] Sign out clears session correctly — `app/e2e/signOut.spec.ts`. **Found a real, separate UX gap while writing this**: `/signout` works correctly, but nothing in the app actually links to it — no sign-out button anywhere in the customer or admin nav. Flagged, not fixed (feature gap, out of scope for a testing pass) — see `barbershop-build-steps.md`'s Pickup List.
 
 ## 4. Customer portal
 
@@ -115,7 +115,7 @@ Deliberately kept as a live, tickable checklist alongside `barbershop-build-step
 
 ### Dead links, 404s, broken `<a>` tags
 - [ ] A link-crawler test: from the sitemap + nav, follow every internal `<a href>` (once per role — public, customer, admin) and assert every response is `<400`
-- [ ] Confirm a real, styled `+error.svelte` exists for unmatched routes — worth checking it's actually built, since CLAUDE.md doesn't mention it
+- [x] Confirm a real, styled `+error.svelte` exists for unmatched routes — confirmed 2026-08-29 as a side effect of `authRedirectLogic.spec.ts` (a real 403/404/500-aware error page exists at `src/routes/+error.svelte`). Not yet tested for the unmatched-route (404) case specifically, only 403.
 - [x] The known missing `favicon.png` — fixed 2026-08-26 (real favicon.io asset set, full `<link>` set in `app.html` — see PROJECT-LOG.md "SEO review, favicon, and vertical-expansion decision"). Still worth a regression test to catch it 404ing again.
 - [ ] `snips-test`'s public pages are deliberately excluded from the sitemap but should still return 200, not 404 — test that distinction, don't accidentally assert it's unreachable
 
