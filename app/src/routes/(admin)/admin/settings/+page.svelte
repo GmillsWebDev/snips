@@ -3,6 +3,7 @@
   import { page } from '$app/stores'
   import Toast from '$lib/components/ui/Toast.svelte'
   import BookingPreferences from '$lib/components/admin/settings/BookingPreferences.svelte'
+  import CancellationPolicy from '$lib/components/admin/settings/CancellationPolicy.svelte'
   import LoyaltyPoints from '$lib/components/admin/settings/LoyaltyPoints.svelte'
   import Waitlist from '$lib/components/admin/settings/Waitlist.svelte'
   import Notifications from '$lib/components/admin/settings/Notifications.svelte'
@@ -37,6 +38,8 @@
   </header>
 
   <BookingPreferences preferences={data.preferences} {form} />
+
+  <CancellationPolicy preferences={data.preferences} {form} />
 
   <LoyaltyPoints preferences={data.preferences} tiers={data.tiers} {form} />
 

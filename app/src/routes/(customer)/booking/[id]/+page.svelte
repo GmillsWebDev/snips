@@ -7,6 +7,9 @@
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
   let cancelling = $state(false)
+  let showCancelWarning = $state(false)
+  let bypassWarning = $state(false)
+  let cancelFormEl: HTMLFormElement | null = null
 
   function formatPrice(pence: number): string {
     return `£${(pence / 100).toFixed(2)}`
@@ -113,21 +116,61 @@
         {#if form?.error}
           <p class="cancel-error" role="alert">{form.error}</p>
         {/if}
-        <form
-          method="POST"
-          action="?/cancel"
-          use:enhance={() => {
-            cancelling = true
-            return async ({ update }) => {
-              await update()
-              cancelling = false
-            }
-          }}
-        >
-          <Button variant="secondary" edges="soft" type="submit" disabled={cancelling}>
-            {cancelling ? 'Cancelling…' : 'Cancel booking'}
-          </Button>
-        </form>
+
+        {#if data.cancellation.blocked}
+          <!-- Real enforcement lives server-side in the ?/cancel action —
+               hiding the button here is just UX, not the actual block. -->
+          <div class="policy-notice policy-notice--blocked">
+            <p>{data.cancellation.wording ?? 'This booking is too close to cancel online. Please contact us directly to cancel.'}</p>
+          </div>
+        {:else}
+          {#if showCancelWarning}
+            <div class="policy-notice">
+              {#if data.cancellation.wording}
+                <p>{data.cancellation.wording}</p>
+              {/if}
+              <p>Are you sure you want to cancel this booking?</p>
+            </div>
+          {/if}
+
+          <form
+            bind:this={cancelFormEl}
+            method="POST"
+            action="?/cancel"
+            use:enhance={({ cancel }) => {
+              if (data.cancellation.warning && !bypassWarning) {
+                cancel()
+                showCancelWarning = true
+                return
+              }
+              bypassWarning = false
+              cancelling = true
+              return async ({ update }) => {
+                await update()
+                cancelling = false
+              }
+            }}
+          >
+            {#if showCancelWarning}
+              <div class="cancel-warning-actions">
+                <button type="button" class="cancel-dismiss" onclick={() => { showCancelWarning = false }}>Never mind</button>
+                <Button
+                  variant="secondary"
+                  edges="soft"
+                  type="button"
+                  disabled={cancelling}
+                  onclick={() => { bypassWarning = true; cancelling = true; cancelFormEl?.requestSubmit() }}
+                >
+                  {cancelling ? 'Cancelling…' : 'Yes, cancel anyway'}
+                </Button>
+              </div>
+            {:else}
+              <Button variant="secondary" edges="soft" type="submit" disabled={cancelling}>
+                {cancelling ? 'Cancelling…' : 'Cancel booking'}
+              </Button>
+            {/if}
+          </form>
+        {/if}
       </div>
     {/if}
   </div>
@@ -237,5 +280,43 @@
     padding: var(--space-3) var(--space-4);
     background: color-mix(in srgb, var(--color-error) 8%, var(--color-surface));
     border-radius: var(--radius-md);
+  }
+
+  .policy-notice {
+    font-size: var(--font-size-sm);
+    color: var(--color-pending-text);
+    background: var(--color-pending-bg);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    line-height: 1.5;
+  }
+
+  .policy-notice--blocked {
+    color: var(--color-rejected-text);
+    background: var(--color-rejected-bg);
+  }
+
+  .cancel-warning-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
+
+  .cancel-dismiss {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+
+    &:hover {
+      color: var(--color-text);
+    }
   }
 </style>

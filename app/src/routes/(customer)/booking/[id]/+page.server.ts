@@ -3,6 +3,39 @@ import { createSupabaseAdminClient } from '$lib/server/supabase'
 import { resolveCustomerRows } from '$lib/server/resolveCustomerIds'
 import type { PageServerLoad, Actions } from './$types'
 
+export type CancellationStatus = {
+  blocked: boolean
+  warning: boolean
+  wording: string | null
+}
+
+// Shared by both `load` (to drive the UI) and the `cancel` action (the
+// actual enforcement) — the action re-derives this itself rather than
+// trusting anything computed during load, since that's a separate request
+// and the clock (or the shop's policy) may have moved on in between.
+async function getCancellationStatus(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  shopId: string,
+  startAt: string,
+): Promise<CancellationStatus> {
+  const { data: prefs } = await admin
+    .from('shop_preferences')
+    .select('cancellation_policy_enabled, cancellation_charge_hours, cancellation_block_hours, cancellation_policy_wording')
+    .eq('shop_id', shopId)
+    .single()
+
+  if (!prefs || !prefs.cancellation_policy_enabled) {
+    return { blocked: false, warning: false, wording: null }
+  }
+
+  const hoursUntilStart = (new Date(startAt).getTime() - Date.now()) / 3_600_000
+
+  const blocked = prefs.cancellation_block_hours > 0 && hoursUntilStart <= prefs.cancellation_block_hours
+  const warning = !blocked && hoursUntilStart <= prefs.cancellation_charge_hours
+
+  return { blocked, warning, wording: prefs.cancellation_policy_wording }
+}
+
 export type BookingStatus = 'pending' | 'accepted' | 'rejected' | 'cancelled' | 'completed' | 'no_show'
 
 export type DiscountCode = {
@@ -72,6 +105,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     .select(`
       id,
       customer_id,
+      shop_id,
       status,
       start_at,
       notes,
@@ -89,6 +123,8 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 
   if (bookingError || !data) error(404, 'Booking not found')
   if (!customerRows.some(row => row.id === data.customer_id)) error(403, 'Forbidden')
+
+  const cancellation = await getCancellationStatus(admin, data.shop_id, data.start_at)
 
   type RawData = typeof data & {
     discount_code_id: string | null
@@ -149,7 +185,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     chairLabel: (data.chairs as unknown as { label: string } | null)?.label ?? null,
   }
 
-  return { booking, discountCode, loyaltyTier }
+  return { booking, discountCode, loyaltyTier, cancellation }
 }
 
 export const actions: Actions = {
@@ -164,7 +200,7 @@ export const actions: Actions = {
 
     const { data: booking, error: fetchErr } = await admin
       .from('bookings')
-      .select('id, customer_id, status')
+      .select('id, customer_id, shop_id, start_at, status')
       .eq('id', params.id)
       .single()
 
@@ -175,9 +211,23 @@ export const actions: Actions = {
       return fail(400, { error: 'This booking cannot be cancelled' })
     }
 
+    // Re-derived independently from load's own copy — this is a separate
+    // request, and it's the only place that actually matters: a hidden
+    // cancel button is just UX, this check is the real enforcement.
+    const cancellation = await getCancellationStatus(admin, booking.shop_id, booking.start_at)
+    if (cancellation.blocked) {
+      return fail(403, {
+        error: cancellation.wording ?? 'This booking is too close to cancel online. Please contact us directly.',
+      })
+    }
+
+    const cancellationReason = cancellation.warning
+      ? 'Cancelled by customer within the shop’s cancellation policy window'
+      : 'Cancelled by customer'
+
     const { error: updateErr } = await admin
       .from('bookings')
-      .update({ status: 'cancelled', cancellation_reason: 'Cancelled by customer' })
+      .update({ status: 'cancelled', cancellation_reason: cancellationReason })
       .eq('id', params.id)
 
     if (updateErr) return fail(500, { error: 'Could not cancel the booking. Please try again.' })

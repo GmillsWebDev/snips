@@ -143,6 +143,12 @@ Built against a dedicated `jottem-staging` Supabase project (provisioned 2026-08
 
 ---
 
+## New Client-Requested Features (built alongside the numbered plan)
+
+- [x] **Two-tier cancellation policy (2026-08-29)** — client-requested, built as a break from the Playwright work while the Resend quota reset. `shop_preferences` gained `cancellation_policy_enabled`/`cancellation_charge_hours`/`cancellation_block_hours`/`cancellation_policy_wording` (`20260829000002_cancellation_policy.sql`, staging then prod). Admin settings gained a new "Cancellation Policy" panel (`CancellationPolicy.svelte`). Customers see the shop's own policy wording on the booking summary before confirming, and self-service cancellation is genuinely blocked (server-side, not just a hidden button) inside the block-hours window, with a confirm-before-cancel warning inside the charge-hours window. No structured charge percentage is stored anywhere — there's no payment processing yet, so the app enforces timing only, never money. Verified end-to-end via a throwaway Playwright script against staging (deleted after). See PROJECT-LOG.md "Two-Tier Cancellation Policy" for the full design discussion and the gotchas found while building it.
+
+---
+
 ## 11 — Code Tidy-Up & Pre-Launch Polish
 - [ ] 11.1 Split `/admin/settings` into dedicated sub-pages (Branding, Schedule, Services, Blocked Slots, Booking Preferences, Loyalty, Waitlist, Notifications)
 - [ ] 11.2 Full mobile responsiveness audit across all pages
