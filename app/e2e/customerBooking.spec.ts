@@ -34,7 +34,7 @@ test('signed-in customer books an appointment', async ({ page }) => {
   await expect(page).toHaveURL(/\/book\/[^/]+\/confirm\?id=/)
 
   const bookingId = new URL(page.url()).searchParams.get('id')
-  expect(bookingId).toBeTruthy()
+  if (!bookingId) throw new Error('No booking id in confirmation URL')
 
   const admin = adminClient()
 
@@ -49,7 +49,7 @@ test('signed-in customer books an appointment', async ({ page }) => {
   expect(bookingCustomer?.email).toBe(CUSTOMER_EMAIL)
   expect(bookingCustomer?.is_guest).toBe(false)
 
-  expect(await waitForNotification(admin, bookingId!, 'confirmation')).toBe(true)
+  expect(await waitForNotification(admin, bookingId, 'confirmation')).toBe(true)
 
   // Teardown this test's own booking/notification only — the reusable
   // customer fixture row itself is never touched.

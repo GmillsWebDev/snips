@@ -41,7 +41,7 @@ test('guest books an appointment end-to-end', async ({ page }) => {
   await expect(page).toHaveURL(/\/book\/[^/]+\/confirm\?id=/)
 
   const bookingId = new URL(page.url()).searchParams.get('id')
-  expect(bookingId).toBeTruthy()
+  if (!bookingId) throw new Error('No booking id in confirmation URL')
 
   // 5. Verify server-side state directly — the booking row and the real
   // notification_log row on-booking-created's own logic wrote after sending
@@ -57,7 +57,7 @@ test('guest books an appointment end-to-end', async ({ page }) => {
   expect(booking?.status).toBe('pending')
   expect((booking?.customers as unknown as { email: string } | null)?.email).toBe(guestEmail)
 
-  expect(await waitForNotification(admin, bookingId!, 'confirmation')).toBe(true)
+  expect(await waitForNotification(admin, bookingId, 'confirmation')).toBe(true)
 
   // Teardown — this test's own booking/notification/customer rows only,
   // never the shared shop/service/availability fixture.

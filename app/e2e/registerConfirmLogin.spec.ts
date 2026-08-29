@@ -42,9 +42,9 @@ test('a new user can register, confirm via their emailed link, and log in', asyn
     const { data: usersPage, error: listErr } = await admin.auth.admin.listUsers()
     expect(listErr).toBeNull()
     const created = usersPage?.users.find((u) => u.email === email)
-    expect(created).toBeTruthy()
-    userId = created!.id
-    expect(created!.email_confirmed_at).toBeFalsy()
+    if (!created) throw new Error('Newly registered user not found via admin.auth.admin.listUsers()')
+    userId = created.id
+    expect(created.email_confirmed_at).toBeFalsy()
 
     // Simulates clicking the real "Confirm signup" email link.
     const { data: linkData, error: linkErr } = await admin.auth.admin.generateLink({

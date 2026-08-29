@@ -15,7 +15,6 @@ test('invited owner sets a password and lands on /admin/dashboard', async ({ pag
   const admin = adminClient()
   const email = `playwright-invite-${Date.now()}@jottem-test.dev`
   let userId: string | undefined
-  let shopId: string | undefined
 
   try {
     const { data: linkData, error: linkErr } = await admin.auth.admin.generateLink({
@@ -43,7 +42,6 @@ test('invited owner sets a password and lands on /admin/dashboard', async ({ pag
       .select('id')
       .single()
     if (shopErr || !shop) throw shopErr ?? new Error('Throwaway shop insert returned no row')
-    shopId = shop.id
     const { error: roleErr } = await admin.from('user_roles').insert({ user_id: userId, shop_id: shop.id, role: 'owner' })
     if (roleErr) throw roleErr
 

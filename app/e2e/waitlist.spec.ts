@@ -101,8 +101,9 @@ test('customer joins the waitlist, then gets notified when a conflicting booking
       .eq('service_id', service.id)
       .eq('requested_date', requestedDate)
       .single()
-    expect(entry?.status).toBe('waiting')
-    waitlistEntryId = entry!.id
+    if (!entry) throw new Error('Waitlist entry not found after joining')
+    expect(entry.status).toBe('waiting')
+    waitlistEntryId = entry.id
 
     // Reject the conflicting booking — this is what should trigger
     // notifyWaitlist via on-booking-updated's real DB trigger.

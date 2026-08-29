@@ -533,6 +533,51 @@ function handle(booking: any) { ... }
 
 **Gotcha:** `// deno-lint-ignore no-explicit-any` does **not** suppress this. The automated PR checker is a separate linter (DeepSource) from Deno's own — a deno-lint pragma has no effect on it. Found in `on-booking-updated/index.ts`, which had six `any` usages each wrapped in a `deno-lint-ignore` comment that did nothing to stop the PR checker flagging them; fixed by replacing them with real interfaces (`BookingWebhookRecord`, `FullBooking`, `LoyaltyTier`) and a bare `SupabaseClient` (no `<any, any, any>` generic args).
 
+### No non-null assertions (JS-0339)
+Never use `x!` to silence a "possibly null/undefined" error — narrow with a real guard instead. An `expect(x).toBeTruthy()` in a test does **not** narrow the type for TypeScript's purposes; the very next line still sees the original nullable type:
+
+```typescript
+// ✅ Correct — the guard clause narrows the type for every line after it
+const bookingId = new URL(page.url()).searchParams.get('id')
+if (!bookingId) throw new Error('No booking id in confirmation URL')
+await waitForNotification(admin, bookingId, 'confirmation') // bookingId: string
+
+// ❌ Wrong — triggers JS-0339, and expect() doesn't narrow the type anyway
+const bookingId = new URL(page.url()).searchParams.get('id')
+expect(bookingId).toBeTruthy()
+await waitForNotification(admin, bookingId!, 'confirmation')
+```
+
+This shows up constantly in Playwright specs narrowing a Supabase `.single()`/`.maybeSingle()` result or a `URLSearchParams` lookup — `if (!row) throw new Error(...)` immediately after the query is the standard shape used throughout `app/e2e/`.
+
+### Remove variables that are assigned but never read (JS-0356)
+If a value is only needed to build something else (e.g. an insert payload) and never read again afterward, don't keep it around "just in case" — delete the variable declaration and the assignment:
+
+```typescript
+// ✅ Correct
+const { data: shop } = await admin.from('shops').insert({ ... }).select('id').single()
+await admin.from('user_roles').insert({ shop_id: shop.id, ... })
+
+// ❌ Wrong — triggers JS-0356 if shopId is never read after this
+let shopId: string | undefined
+const { data: shop } = await admin.from('shops').insert({ ... }).select('id').single()
+shopId = shop.id
+await admin.from('user_roles').insert({ shop_id: shop.id, ... })
+```
+
+Don't confuse this with a variable that genuinely is read later (e.g. in a `finally` cleanup block) — those are fine and common in this project's teardown code.
+
+### Use `Boolean(x)`, not `!!x` (JS-0066)
+```typescript
+// ✅ Correct
+forbidOnly: Boolean(process.env.CI),
+
+// ❌ Wrong — triggers JS-0066
+forbidOnly: !!process.env.CI,
+```
+
+**Gotcha — none of these three rules are caught by `npm run check` locally.** `tsconfig.json` extends SvelteKit's generated config, which only covers `src/**` — `app/e2e/**` isn't type-checked by `svelte-check`/`tsc` at all. The automated PR checker (DeepSource) scans the whole repo including `e2e/`, so a Playwright spec can pass `npm run check` clean and still fail the PR check on exactly these rules. Worth a deliberate second look at non-null assertions, unused variables, and `!!` when writing or reviewing e2e test code specifically, since local tooling won't flag them.
+
 ---
 
 ## What NOT to Do
@@ -553,6 +598,10 @@ function handle(booking: any) { ... }
 - ❌ Do not mark a function `async` if it has no top-level `await` of its own — including when the only `await`s are inside a nested closure (JS-0116)
 - ❌ Do not use `import * as X` — import the specific named exports actually used (JS-C1003)
 - ❌ Do not use `any` type annotations — define a proper interface/type instead. A `deno-lint-ignore no-explicit-any` comment does not suppress this in the PR checker (JS-0323)
+- ❌ Do not use non-null assertions (`x!`) — use a real guard clause instead (`if (!x) throw new Error(...)`), which actually narrows the type too, unlike `expect(x).toBeTruthy()` (JS-0339)
+- ❌ Do not leave a variable assigned but never read afterward — delete it if nothing downstream ever uses it (JS-0356)
+- ❌ Do not use `!!x` — use `Boolean(x)` (JS-0066)
+- ❌ Do not assume `npm run check` covers `app/e2e/` — it doesn't (`tsconfig.json` only covers `src/**`), so non-null assertions, unused variables, and `!!` in Playwright specs pass local typechecking clean but still fail the DeepSource PR check
 - ❌ Do not change `?.` accessors to `[0]?.` on Supabase join fields to fix TypeScript errors — this breaks many-to-one joins at runtime. Add `as unknown as T | null` casts instead (see "Supabase TypeScript Join Types" above)
 - ❌ Do not use `email_enabled` as a column name on `customer_notification_preferences` — the correct columns are `email_confirmations` and `email_reminders`
 - ❌ Do not assume a customer has at most one `customers` row across the platform — a person can have one row per shop they've used (same `user_id`, different `shop_id`). Use `resolveCustomerRows` (see Shared Server Utilities above) for any auth-linked customer-area page load
