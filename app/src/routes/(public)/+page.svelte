@@ -4,7 +4,15 @@
 
 <svelte:head>
   <title>Jottem — Coming Soon</title>
-  <meta name="description" content="Jottem is simple appointment booking for independent barbershops. Coming soon." />
+  <meta name="description" content="Jottem is simple appointment booking for independent professionals. Coming soon." />
+  <link rel="canonical" href="https://jottem.co.uk/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Jottem — Coming Soon" />
+  <meta property="og:description" content="Jottem is simple appointment booking for independent professionals. Coming soon." />
+  <meta property="og:url" content="https://jottem.co.uk/" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Jottem — Coming Soon" />
+  <meta name="twitter:description" content="Jottem is simple appointment booking for independent professionals. Coming soon." />
 </svelte:head>
 
 <div class="page">
@@ -19,7 +27,7 @@
     <div class="hero__container container">
       <span class="hero__eyebrow">Coming soon</span>
       <h1 class="hero__wordmark">Jottem</h1>
-      <p class="hero__tagline">Simple appointment booking for independent barbershops.</p>
+      <p class="hero__tagline">Simple appointment booking for independent professionals.</p>
       <a href="mailto:info@jottem.co.uk" class="hero__contact">Contact us</a>
     </div>
   </main>

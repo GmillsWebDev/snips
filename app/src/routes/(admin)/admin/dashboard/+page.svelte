@@ -15,21 +15,42 @@
 
   $effect(() => {
     const supabase = createSupabaseBrowserClient()
-    const channel = supabase
-      .channel('dashboard-bookings')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'bookings',
-          filter: `shop_id=eq.${data.shopId}`,
-        },
-        () => { invalidate('app:dashboard') },
-      )
-      .subscribe()
+    let channel: ReturnType<typeof supabase.channel> | undefined
+    let cancelled = false
 
-    return () => { supabase.removeChannel(channel) }
+    // RLS gates which postgres_changes events actually get delivered (not
+    // just whether the channel subscribes successfully), and that's
+    // evaluated against whatever role the realtime connection authenticates
+    // as. Explicitly syncing the current session's access token before
+    // subscribing — rather than relying on it happening automatically —
+    // fixed a real bug: without this, the channel joined and reported
+    // "Subscribed to PostgreSQL" successfully, but every event was silently
+    // dropped because the connection was authenticating as anon, which has
+    // no matching bookings RLS policy.
+    void (async () => {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (cancelled) return
+      if (session) supabase.realtime.setAuth(session.access_token)
+
+      channel = supabase
+        .channel('dashboard-bookings')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'bookings',
+            filter: `shop_id=eq.${data.shopId}`,
+          },
+          () => { invalidate('app:dashboard') },
+        )
+        .subscribe()
+    })()
+
+    return () => {
+      cancelled = true
+      if (channel) supabase.removeChannel(channel)
+    }
   })
 </script>
 

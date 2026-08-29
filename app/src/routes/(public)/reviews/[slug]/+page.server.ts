@@ -19,7 +19,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
   const [brandingResult, reviewsResult] = await Promise.all([
     locals.supabase
       .from('client_branding')
-      .select('color_primary, color_on_primary')
+      .select('color_primary, color_on_primary, logo_url')
       .eq('shop_id', shop.id)
       .single(),
     locals.supabase
