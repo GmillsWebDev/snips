@@ -1,6 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
 import { getRole } from '$lib/server/getRole'
+import { deleteObject, keyFromPublicUrl } from '$lib/server/r2'
 import type { PageServerLoad, Actions } from './$types'
 
 export type ShopPreferences = {
@@ -35,6 +36,7 @@ export type ClientBranding = {
   color_secondary: string
   color_on_primary: string
   color_on_secondary: string
+  logo_url: string | null
 }
 
 export type RewardTier = {
@@ -79,7 +81,7 @@ export const load: PageServerLoad = async ({ parent }) => {
       .single(),
     admin
       .from('client_branding')
-      .select('id, color_primary, color_secondary, color_on_primary, color_on_secondary')
+      .select('id, color_primary, color_secondary, color_on_primary, color_on_secondary, logo_url')
       .eq('shop_id', role.shop_id)
       .single(),
     admin
@@ -207,6 +209,44 @@ export const actions: Actions = {
       .eq('shop_id', role.shop_id)
 
     if (updateErr) { const brandingErrors: BrandingErrors = { form: 'Failed to save branding. Please try again.' }; return fail(500, { brandingErrors }) }
+
+    return redirect(303, '/admin/settings?saved=1')
+  },
+
+  updateLogo: async ({ request, locals }) => {
+    type LogoErrors = { form?: string }
+
+    const { user } = await locals.safeGetSession()
+    if (!user) return fail<{ logoErrors: LogoErrors }>(403, { logoErrors: { form: 'Not authenticated' } })
+
+    const role = await getRole(locals.supabase, user.id)
+    if (!role) return fail<{ logoErrors: LogoErrors }>(403, { logoErrors: { form: 'Not authorized' } })
+
+    const formData = await request.formData()
+    const logoUrl = String(formData.get('logo_url') ?? '')
+    if (!logoUrl) return fail<{ logoErrors: LogoErrors }>(400, { logoErrors: { form: 'No image was uploaded.' } })
+
+    const admin = createSupabaseAdminClient()
+
+    const { data: existing } = await admin
+      .from('client_branding')
+      .select('logo_url')
+      .eq('shop_id', role.shop_id)
+      .single()
+
+    const { error: updateErr } = await admin
+      .from('client_branding')
+      .update({ logo_url: logoUrl })
+      .eq('shop_id', role.shop_id)
+
+    if (updateErr) return fail<{ logoErrors: LogoErrors }>(500, { logoErrors: { form: 'Failed to save logo. Please try again.' } })
+
+    if (existing?.logo_url) {
+      const oldKey = keyFromPublicUrl(existing.logo_url)
+      if (oldKey) {
+        try { await deleteObject(oldKey) } catch { /* best-effort — never block the save on cleanup */ }
+      }
+    }
 
     return redirect(303, '/admin/settings?saved=1')
   },

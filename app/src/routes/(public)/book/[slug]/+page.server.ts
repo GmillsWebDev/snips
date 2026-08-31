@@ -211,7 +211,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
   const admin = createSupabaseAdminClient()
 
-  const [servicesResult, barberResult, prefsResult, tiersResult, customerResult, brandingResult] = await Promise.all([
+  const [servicesResult, barberResult, prefsResult, tiersResult, customerResult, brandingResult, promoImagesResult] = await Promise.all([
     locals.supabase
       .from('services')
       .select('id, name, description, duration_minutes, price_pence')
@@ -250,6 +250,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
       .select('color_primary, color_on_primary, color_secondary, color_on_secondary, logo_url')
       .eq('shop_id', shopRaw.id)
       .maybeSingle(),
+    admin
+      .from('shop_promo_images')
+      .select('id, image_url')
+      .eq('shop_id', shopRaw.id)
+      .eq('is_active', true)
+      .order('display_order', { ascending: true }),
   ])
 
   if (servicesResult.error) throw servicesResult.error
@@ -285,6 +291,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     rewardTiers: (tiersResult.data ?? []) as RewardTier[],
     customerLoyaltyPoints: customerResult.data?.loyalty_points ?? null,
     branding: brandingResult.data ?? null,
+    promoImages: promoImagesResult.data ?? [],
     waitlistEnabled,
     customerWaitlistEntries,
     cancellationPolicy: {

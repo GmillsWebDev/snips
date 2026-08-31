@@ -3,6 +3,7 @@
   import Button from '$lib/components/ui/Button.svelte'
   import ColourRow from '$lib/components/admin/ColourRow.svelte'
   import { getContrastRatio, getContrastRating } from '$lib/utils/contrast'
+  import { uploadImage } from '$lib/utils/uploadToR2'
   import SettingsSection from '$lib/components/admin/settings/SettingsSection.svelte'
 
   type ClientBranding = {
@@ -11,6 +12,7 @@
     color_secondary: string
     color_on_primary: string
     color_on_secondary: string
+    logo_url: string | null
   }
 
   type BrandingForm = {
@@ -20,6 +22,9 @@
       color_secondary?: string
       color_on_primary?: string
       color_on_secondary?: string
+    }
+    logoErrors?: {
+      form?: string
     }
   }
 
@@ -46,11 +51,34 @@
   let bypassWarning = $state(false)
   let brandingFormEl: HTMLFormElement | null = null
 
+  let logoFormEl: HTMLFormElement | null = null
+  let pendingLogoUrl = $state('')
+  let logoUploading = $state(false)
+  let logoUploadError = $state('')
+
+  async function handleLogoChange(event: Event) {
+    const input = event.currentTarget as HTMLInputElement
+    const file = input.files?.[0]
+    if (!file) return
+
+    logoUploadError = ''
+    logoUploading = true
+    try {
+      pendingLogoUrl = await uploadImage(file, 'logo')
+      logoFormEl?.requestSubmit()
+    } catch (err) {
+      logoUploadError = err instanceof Error ? err.message : 'Upload failed. Please try again.'
+    } finally {
+      logoUploading = false
+      input.value = ''
+    }
+  }
+
   let ratioPrimary   = $derived(getContrastRatio(pickerPrimary, pickerOnPrimary))
   let ratioSecondary = $derived(getContrastRatio(pickerSecondary, pickerOnSecondary))
   let contrastPrimary   = $derived(getContrastRating(ratioPrimary))
   let contrastSecondary = $derived(getContrastRating(ratioSecondary))
-  let open = $derived(!!form?.brandingErrors || showContrastWarning)
+  let open = $derived(!!form?.brandingErrors || !!form?.logoErrors || showContrastWarning)
 
   $effect(() => {
     pickerPrimary     = branding.color_primary
@@ -65,6 +93,43 @@
 </script>
 
 <SettingsSection title="Branding" {open}>
+  <div class="logo-section">
+    <span class="logo-section__label">Logo</span>
+
+    {#if branding.logo_url}
+      <img src={branding.logo_url} alt="Current logo" class="logo-section__preview" />
+    {/if}
+
+    <form
+      method="POST"
+      action="?/updateLogo"
+      bind:this={logoFormEl}
+      use:enhance={() => async ({ update }) => { await update() }}
+    >
+      <input type="hidden" name="logo_url" value={pendingLogoUrl} />
+      <input
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        disabled={logoUploading}
+        onchange={handleLogoChange}
+      />
+    </form>
+
+    {#if logoUploading}
+      <span class="logo-section__status">Uploading…</span>
+    {/if}
+
+    {#if logoUploadError}
+      <p class="form-error">{logoUploadError}</p>
+    {/if}
+
+    {#if form?.logoErrors?.form}
+      <p class="form-error">{form.logoErrors.form}</p>
+    {/if}
+  </div>
+
+  <hr class="divider" />
+
   <form
     method="POST"
     action="?/updateBranding"
@@ -202,6 +267,34 @@
     border: none;
     border-top: 1px solid var(--color-border);
     margin: 0;
+  }
+
+  .logo-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding-bottom: var(--space-4);
+  }
+
+  .logo-section__label {
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .logo-section__preview {
+    max-width: 200px;
+    max-height: 80px;
+    object-fit: contain;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: var(--space-2);
+    background: var(--color-bg);
+  }
+
+  .logo-section__status {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
   }
 
   .form-error {

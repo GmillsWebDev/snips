@@ -356,6 +356,14 @@
     </div>
   </header>
 
+  {#if data.promoImages.length > 0}
+    <div class="booking-page__promo-images container">
+      {#each data.promoImages as promoImage (promoImage.id)}
+        <img src={promoImage.image_url} alt="" class="booking-page__promo-image" />
+      {/each}
+    </div>
+  {/if}
+
   <main class="container">
     <div class="booking-page__card">
       <h1>Book an appointment</h1>
@@ -490,6 +498,22 @@
     height: 2.5rem;
     width: auto;
     object-fit: contain;
+  }
+
+  /* Minimal strip for now — real gallery/carousel layout is a later pass */
+  .booking-page__promo-images {
+    display: flex;
+    gap: var(--space-3);
+    overflow-x: auto;
+    padding: var(--space-4) var(--space-4) 0;
+  }
+
+  .booking-page__promo-image {
+    height: 120px;
+    width: auto;
+    flex-shrink: 0;
+    object-fit: cover;
+    border-radius: var(--radius-md);
   }
 
   .booking-page__shop-name {
