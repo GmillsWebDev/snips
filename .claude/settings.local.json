@@ -10,7 +10,10 @@
       "Bash(npm audit *)",
       "Bash(node -e ' *)",
       "Bash(npm run *)",
-      "Bash(npx eslint *)"
+      "Bash(npx eslint *)",
+      "Bash(npx prettier *)",
+      "Bash(git check-ignore *)",
+      "Bash(git status *)"
     ]
   }
 }
