@@ -89,4 +89,12 @@
     display: block;
     font-size: 0.75rem;
    }
+
+  .auth-card__error{
+    padding: 0.5rem;
+    border: 1px solid var(--color-error);
+    color: var(--color-error);
+    border-radius: 0.25rem;
+    margin-top: var(--space-2);
+  }
 </style>

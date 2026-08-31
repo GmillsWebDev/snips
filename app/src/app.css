@@ -42,6 +42,7 @@
   /* Status colours */
   --color-warning: #f0d878;
   --color-error: #cc2d2d;
+  --color-error-background: color-mix(in srgb, var(--color-error) 70%, white);
   --color-pending-bg: #fefce8;
   --color-pending-text: #854d0e;
   --color-accepted-bg: #f0fdf4;
