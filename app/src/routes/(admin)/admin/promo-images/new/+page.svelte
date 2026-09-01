@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation'
   import Button from '$lib/components/ui/Button.svelte'
   import { uploadImage } from '$lib/utils/uploadToR2'
+  import { MAX_UPLOAD_SIZE_BYTES, formatBytesAsMb } from '$lib/utils/media'
   import type { PageData, ActionData } from './$types'
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
@@ -65,6 +66,9 @@
         disabled={uploading}
         onchange={handleFileChange}
       />
+      <p class="field__hint">
+        PNG, JPEG or WEBP — up to {formatBytesAsMb(MAX_UPLOAD_SIZE_BYTES.promo)}
+      </p>
       {#if uploading}
         <span class="field__hint">Uploading…</span>
       {/if}
