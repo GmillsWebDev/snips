@@ -224,7 +224,11 @@ export const actions: Actions = {
 
     const formData = await request.formData()
     const logoUrl = String(formData.get('logo_url') ?? '')
-    if (!logoUrl) return fail<{ logoErrors: LogoErrors }>(400, { logoErrors: { form: 'No image was uploaded.' } })
+    if (!logoUrl) {
+      return fail<{ logoErrors: LogoErrors }>(400, {
+        logoErrors: { form: 'The uploaded image URL was missing from the save request. Please choose the file again.' }
+      })
+    }
 
     const admin = createSupabaseAdminClient()
 

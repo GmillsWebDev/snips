@@ -495,7 +495,7 @@
   }
 
   .booking-page__logo {
-    height: 2.5rem;
+    height: 4.5rem;
     width: auto;
     object-fit: contain;
   }

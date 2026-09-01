@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { enhance } from '$app/forms'
   import Button from '$lib/components/ui/Button.svelte'
   import ColourRow from '$lib/components/admin/ColourRow.svelte'
@@ -65,6 +66,10 @@
     logoUploading = true
     try {
       pendingLogoUrl = await uploadImage(file, 'logo')
+      // Svelte batches DOM updates onto a microtask — without this, requestSubmit()
+      // can fire before the hidden logo_url input actually reflects pendingLogoUrl,
+      // submitting an empty value and hitting the server's "No image was uploaded" guard.
+      await tick()
       logoFormEl?.requestSubmit()
     } catch (err) {
       logoUploadError = err instanceof Error ? err.message : 'Upload failed. Please try again.'

@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit'
 import { getRole } from '$lib/server/getRole'
 import { buildLogoKey, buildPromoKey, getUploadUrl } from '$lib/server/r2'
+import { MAX_UPLOAD_SIZE_BYTES, formatBytesAsMb } from '$lib/utils/media'
 import { PUBLIC_R2_PUBLIC_URL } from '$env/static/public'
 import type { RequestHandler } from './$types'
 
@@ -13,6 +14,7 @@ const ALLOWED_TYPES: Record<string, string> = {
 interface UploadUrlRequest {
   kind?: string
   contentType?: string
+  size?: number
 }
 
 export const POST: RequestHandler = async ({ request, locals }) => {
@@ -25,10 +27,16 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const body = await request.json().catch(() => null) as UploadUrlRequest | null
   const kind = body?.kind
   const contentType = body?.contentType
+  const size = body?.size
 
   if (kind !== 'logo' && kind !== 'promo') return json({ error: 'Invalid kind' }, { status: 400 })
   if (!contentType || !(contentType in ALLOWED_TYPES)) {
     return json({ error: 'Unsupported file type. Use PNG, JPEG or WEBP.' }, { status: 400 })
+  }
+  if (typeof size !== 'number' || size <= 0) return json({ error: 'Invalid file size' }, { status: 400 })
+  const maxSize = MAX_UPLOAD_SIZE_BYTES[kind]
+  if (size > maxSize) {
+    return json({ error: `Image is too large (${formatBytesAsMb(size)}). Maximum size is ${formatBytesAsMb(maxSize)}.` }, { status: 400 })
   }
 
   const ext = ALLOWED_TYPES[contentType]
