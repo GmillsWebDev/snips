@@ -8,19 +8,32 @@
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
 
-      gtag('config', 'G-F73WHTVP8S');
+      // Explicit cookie_domain on the real prod host skips GA's default
+      // 'auto' domain-detection probing, which otherwise logs a "Cookie
+      // rejected for invalid domain" console error in Firefox for every
+      // intermediate domain it tries before landing on the right one
+      // (the cookie still ends up set correctly either way — this is
+      // purely to quiet the noise). Falls back to 'auto' everywhere else
+      // (localhost, staging, Netlify previews) so nothing there changes.
+      gtag('config', 'G-F73WHTVP8S', {
+        cookie_domain: location.hostname === 'jottem.co.uk' ? 'jottem.co.uk' : 'auto',
+      });
     </script>
-    <!-- Contentsquare -->
+    <!-- Contentsquare — skipped on localhost so local click-throughs and
+         every Playwright run (all of which hit localhost:4173/5173) don't
+         burn session-recording quota on non-real traffic. -->
     <script>
-      (function (c, s, q, u, a, r, e) {
-        c.hj=c.hj||function(){(c.hj.q=c.hj.q||[]).push(arguments)};
-        c._hjSettings = { hjid: a };
-        r = s.getElementsByTagName('head')[0];
-        e = s.createElement('script');
-        e.async = true;
-        e.src = q + c._hjSettings.hjid + u;
-        r.appendChild(e);
-      })(window, document, 'https://static.hj.contentsquare.net/c/csq-', '.js', 6764177);
+      if (location.hostname !== 'localhost') {
+        (function (c, s, q, u, a, r, e) {
+          c.hj=c.hj||function(){(c.hj.q=c.hj.q||[]).push(arguments)};
+          c._hjSettings = { hjid: a };
+          r = s.getElementsByTagName('head')[0];
+          e = s.createElement('script');
+          e.async = true;
+          e.src = q + c._hjSettings.hjid + u;
+          r.appendChild(e);
+        })(window, document, 'https://static.hj.contentsquare.net/c/csq-', '.js', 6764177);
+      }
     </script>
     <meta charset="utf-8" />
     <link rel="icon" type="image/x-icon" href="%sveltekit.assets%/favicon.ico" />
