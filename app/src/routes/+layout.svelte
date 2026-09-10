@@ -2,6 +2,7 @@
   import { invalidate } from '$app/navigation'
   import { onMount } from 'svelte'
   import { createSupabaseBrowserClient } from '$lib/supabase'
+  import CookieConsent from '$lib/components/ui/CookieConsent.svelte'
   import type { LayoutData } from './$types'
   import '../app.css'
   import '../clientBranding.css'
@@ -34,3 +35,4 @@
 </script>
 
 {@render children()}
+<CookieConsent />
