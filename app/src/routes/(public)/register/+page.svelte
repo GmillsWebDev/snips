@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import { Input, Button, Turnstile } from '$lib/components/ui'
   import Footer from '$lib/components/layout/Footer.svelte'
   import type { ActionData, PageData } from './$types'
@@ -94,7 +95,7 @@
     </form>
 
     <p class="auth-card__footer">
-      Already have an account? <a href="/login">Sign in</a>
+      Already have an account? <a href={resolve('/login')}>Sign in</a>
     </p>
   </div>
 </div>

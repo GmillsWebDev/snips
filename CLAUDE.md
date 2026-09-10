@@ -578,6 +578,42 @@ forbidOnly: !!process.env.CI,
 
 **Gotcha — none of these three rules are caught by `npm run check` locally.** `tsconfig.json` extends SvelteKit's generated config, which only covers `src/**` — `app/e2e/**` isn't type-checked by `svelte-check`/`tsc` at all. The automated PR checker (DeepSource) scans the whole repo including `e2e/`, so a Playwright spec can pass `npm run check` clean and still fail the PR check on exactly these rules. Worth a deliberate second look at non-null assertions, unused variables, and `!!` when writing or reviewing e2e test code specifically, since local tooling won't flag them.
 
+### Wrap internal links/navigation in `resolve()` (svelte/no-navigation-without-resolve)
+`eslint-plugin-svelte`'s recommended ruleset (which this project uses as-is, see `eslint.config.js`) flags every internal `<a href>`/`goto()` that isn't wrapped in SvelteKit's `resolve()` (from `$app/paths`, available since SvelteKit 2.26) — it type-checks the path/route-ID at compile time, catching a typo'd or renamed route before it ships instead of at click-time. **Fully adopted across the codebase as of 2026-09-10** — `npx eslint .` reports 0 remaining instances.
+
+```svelte
+<!-- ✅ Correct — static path (a literal, real URL — never includes the route-group folder name) -->
+<script>
+  import { resolve } from '$app/paths'
+</script>
+<a href={resolve('/login')}>Sign in</a>
+
+<!-- ✅ Correct — dynamic route: the route ID (not the URL) as the first arg, params as the second.
+     Route IDs DO include the route-group prefix — check .svelte-kit/non-ambient.d.ts's RouteId
+     union if unsure, don't guess. This one is really "/(public)/book/[slug]", not "/book/[slug]". -->
+<a href={resolve('/(public)/book/[slug]', { slug: shop.slug })}>Book now</a>
+
+<!-- ✅ Correct — path + query string in one resolve() call (PathnameWithSearchOrHash supports
+     `${Pathname}?${string}` natively) — don't manually concatenate a query string outside resolve() -->
+<a href={resolve(`/admin/bookings?status=${status}`)}>Filtered bookings</a>
+```
+
+```svelte
+<!-- ❌ Wrong — triggers svelte/no-navigation-without-resolve -->
+<a href="/login">Sign in</a>
+<a href="/book/{shop.slug}">Book now</a>
+
+<!-- ❌ Also wrong — resolve() must appear directly in the attribute/goto() call; hiding it behind
+     a variable, or putting it in only one branch of a ternary, doesn't satisfy the rule -->
+<script>
+  const href = resolve('/login') // then used as <a href={href}> — still flagged
+</script>
+```
+
+Same applies to programmatic navigation: `goto(resolve('/dashboard'))`, not `goto('/dashboard')`. For a `goto()` with a dynamic query string, put the whole thing (route + query) inside one `resolve()` call, same as the third example above — wrapping only the static prefix and concatenating the query outside satisfies neither ESLint nor the type checker.
+
+**One real exception:** `landing/Nav.svelte` is already-documented dead/unused code (see `barbershop-build-steps.md` — broken logo import, links to routes like `/about`/`/#Pricing` that don't exist) with no `lang="ts"`. Given it a `@ts-nocheck` rather than real route resolution — not worth wiring up type-checked navigation for code that was never live.
+
 ---
 
 ## What NOT to Do
@@ -601,6 +637,7 @@ forbidOnly: !!process.env.CI,
 - ❌ Do not use non-null assertions (`x!`) — use a real guard clause instead (`if (!x) throw new Error(...)`), which actually narrows the type too, unlike `expect(x).toBeTruthy()` (JS-0339)
 - ❌ Do not leave a variable assigned but never read afterward — delete it if nothing downstream ever uses it (JS-0356)
 - ❌ Do not use `!!x` — use `Boolean(x)` (JS-0066)
+- ❌ Do not write an internal `href`/`goto()` as a plain string — wrap it in `resolve()` from `$app/paths` (`svelte/no-navigation-without-resolve`). Fully adopted codebase-wide 2026-09-10 (see "Wrap internal links/navigation in resolve()" above for the route-ID-prefix and query-string gotchas)
 - ❌ Do not assume `npm run check` covers `app/e2e/` — it doesn't (`tsconfig.json` only covers `src/**`), so non-null assertions, unused variables, and `!!` in Playwright specs pass local typechecking clean but still fail the DeepSource PR check
 - ❌ Do not change `?.` accessors to `[0]?.` on Supabase join fields to fix TypeScript errors — this breaks many-to-one joins at runtime. Add `as unknown as T | null` casts instead (see "Supabase TypeScript Join Types" above)
 - ❌ Do not use `email_enabled` as a column name on `customer_notification_preferences` — the correct columns are `email_confirmations` and `email_reminders`

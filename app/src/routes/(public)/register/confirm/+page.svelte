@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import Footer from '$lib/components/layout/Footer.svelte'
 </script>
 
@@ -16,7 +17,7 @@
         click the link to activate your account.
       </p>
     </div>
-    <a href="/login">Back to login</a>
+    <a href={resolve('/login')}>Back to login</a>
   </div>
 </div>
   <Footer />

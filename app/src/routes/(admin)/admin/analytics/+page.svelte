@@ -1,6 +1,7 @@
 <script lang="ts">
   import { afterNavigate } from '$app/navigation'
   import { page } from '$app/stores'
+  import { resolve } from '$app/paths'
   import LineChart from '$lib/components/charts/LineChart.svelte'
   import BarChart from '$lib/components/charts/BarChart.svelte'
   import RingChart from '$lib/components/charts/RingChart.svelte'
@@ -116,9 +117,9 @@
   </header>
 
   <div class="range-bar" role="group" aria-label="Date range">
-    {#each RANGES as opt}
+    {#each RANGES as opt (opt.value)}
       <a
-        href="?range={opt.value}"
+        href="{resolve('/admin/analytics')}?range={opt.value}"
         class="range-btn"
         class:range-btn--active={activeRange === opt.value}
       >{opt.label}</a>
@@ -135,12 +136,12 @@
         <span>To</span>
         <input type="date" bind:value={toDate} min={fromDate} />
       </label>
-      <a href="?range=custom&from={fromDate}&to={toDate}" class="custom-range__apply">Apply</a>
+      <a href="{resolve('/admin/analytics')}?range=custom&from={fromDate}&to={toDate}" class="custom-range__apply">Apply</a>
     </div>
   {/if}
 
   <div class="stats-grid">
-    {#each statCards as card}
+    {#each statCards as card (card.label)}
       <div class="stat-card">
         <span class="stat-card__value">{card.value}</span>
         <span class="stat-card__label">{card.label}</span>

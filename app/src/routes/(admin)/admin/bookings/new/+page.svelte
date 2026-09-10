@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { enhance } from '$app/forms'
   import CustomerPicker from '$lib/components/admin/CustomerPicker.svelte'
   import Button from '$lib/components/ui/Button.svelte'
@@ -28,13 +29,13 @@
 
   function onDateChange(value: string) {
     selectedDate = value
-    goto(`?date=${value}`, { keepFocus: true, noScroll: true })
+    goto(resolve(`/admin/bookings/new?date=${value}`), { keepFocus: true, noScroll: true })
   }
 </script>
 
 <div class="new-booking-page">
   <header class="new-booking-page__header">
-    <a href="/admin/bookings" class="back-link">← Back to bookings</a>
+    <a href={resolve('/admin/bookings')} class="back-link">← Back to bookings</a>
     <h1>New booking</h1>
   </header>
 

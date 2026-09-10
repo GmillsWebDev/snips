@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invalidate } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { createSupabaseBrowserClient } from '$lib/supabase'
   import Badge from '$lib/components/ui/Badge.svelte'
   import type { PageData } from './$types'
@@ -62,7 +63,7 @@
   </header>
 
   {#if data.expiringRecurrences.length > 0}
-    <a href="/admin/blocked-slots" class="expiry-alert">
+    <a href={resolve('/admin/blocked-slots')} class="expiry-alert">
       <span class="expiry-alert__icon" aria-hidden="true">⚠</span>
       <span class="expiry-alert__text">
         {#if data.expiringRecurrences.length === 1}
@@ -93,7 +94,7 @@
       <h2 class="attention__title">Needs attention ({data.needsAttention.length})</h2>
       <div class="attention__rows">
         {#each data.needsAttention as booking (booking.id)}
-          <a href="/admin/bookings/{booking.id}" class="booking-row booking-row--attention">
+          <a href={resolve('/(admin)/admin/bookings/[id]', { id: booking.id })} class="booking-row booking-row--attention">
             <span class="booking-row__time">{booking.dateTime}</span>
             <span class="booking-row__name">{booking.customerName}</span>
             <span class="booking-row__service">{booking.serviceName}</span>
@@ -110,7 +111,7 @@
       <p class="bookings__empty">No bookings scheduled for today.</p>
     {:else}
       {#each data.bookings as booking (booking.id)}
-        <a href="/admin/bookings/{booking.id}" class="booking-row">
+        <a href={resolve('/(admin)/admin/bookings/[id]', { id: booking.id })} class="booking-row">
           <span class="booking-row__time">{booking.time}</span>
           <span class="booking-row__name">{booking.customerName}</span>
           <span class="booking-row__service">{booking.serviceName}</span>

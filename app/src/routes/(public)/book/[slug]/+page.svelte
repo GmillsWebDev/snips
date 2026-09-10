@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { page } from '$app/stores'
   import type { PageData } from './$types'
   import { createSupabaseBrowserClient } from '$lib/supabase'
@@ -193,7 +194,9 @@
       if (draft.service_id) booking.service_id = draft.service_id
       if (draft.start_at)   booking.start_at   = draft.start_at
       if (draft.service_id && draft.start_at) await advanceFromDatetime()
-    } catch {}
+    } catch {
+      // Corrupt/unparseable draft — non-critical convenience feature, safe to just drop it.
+    }
   })
 
   function handleLoginRedirect() {
@@ -203,8 +206,10 @@
         service_id: booking.service_id,
         start_at:   booking.start_at,
       }))
-    } catch {}
-    goto(`/login?redirectTo=/book/${$page.params.slug}`)
+    } catch {
+      // sessionStorage unavailable/full — non-critical, the redirect below still proceeds either way.
+    }
+    goto(resolve(`/login?redirectTo=/book/${$page.params.slug}`))
   }
 </script>
 

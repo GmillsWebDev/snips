@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import Badge from '$lib/components/ui/Badge.svelte'
   import Button from '$lib/components/ui/Button.svelte'
   import type { PageData, ActionData } from './$types'
@@ -42,7 +43,7 @@
 <div class="detail-page">
 
   <nav class="detail-page__nav">
-    <a href={data.backHref} class="back-link">← All bookings</a>
+    <a href={resolve(data.backHref as '/')} class="back-link">← All bookings</a>
   </nav>
 
   <header class="detail-page__header">
@@ -274,7 +275,7 @@
       <dl class="detail-list">
         <dt>Name</dt>
         <dd>
-          <a href="/admin/customers/{data.booking.customerId}" class="customer-link">
+          <a href={resolve('/(admin)/admin/customers/[id]', { id: data.booking.customerId })} class="customer-link">
             {data.booking.customer.name}
           </a>
         </dd>
@@ -414,7 +415,7 @@
         {#if data.review}
           <div class="review">
             <div class="review__stars" aria-label="Rating: {data.review.rating} out of 5">
-              {#each [1, 2, 3, 4, 5] as star}
+              {#each [1, 2, 3, 4, 5] as star (star)}
                 <span class="review__star" class:review__star--filled={star <= data.review.rating}>★</span>
               {/each}
             </div>
@@ -445,7 +446,7 @@
           {#if data.relatedBookings.upcoming}
             <div class="related__group">
               <span class="related__label">Next booking</span>
-              <a href="/admin/bookings/{data.relatedBookings.upcoming.id}" class="related-row">
+              <a href={resolve('/(admin)/admin/bookings/[id]', { id: data.relatedBookings.upcoming.id })} class="related-row">
                 <span class="related-row__when">
                   {data.relatedBookings.upcoming.date} · {data.relatedBookings.upcoming.time}
                 </span>
@@ -459,7 +460,7 @@
             <div class="related__group">
               <span class="related__label">Previous visits</span>
               {#each data.relatedBookings.previous as b (b.id)}
-                <a href="/admin/bookings/{b.id}" class="related-row">
+                <a href={resolve('/(admin)/admin/bookings/[id]', { id: b.id })} class="related-row">
                   <span class="related-row__when">{b.date} · {b.time}</span>
                   <span class="related-row__service">{b.serviceName}</span>
                   <Badge status={b.status} />

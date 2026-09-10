@@ -1,6 +1,7 @@
 
 <script lang="ts">
 	import { page } from '$app/stores'
+	import { resolve } from '$app/paths'
 
 	type NavLink = { href: string; label: string; exact: boolean }
 	type NavGroup = { label: string; links: NavLink[] }
@@ -55,8 +56,12 @@
 			: $page.url.pathname.startsWith(link.href)
 	}
 
-	// Closes any open dropdown/mobile menu whenever the route changes (including a click on one of its own links)
+	// Closes any open dropdown/mobile menu whenever the route changes (including a click on one of its own links).
+	// The bare $page.url.pathname read is deliberate, not dead code — it registers the dependency this
+	// effect needs to re-run on navigation (see CLAUDE.md's Svelte 5 $effect gotcha for why this must be
+	// read unconditionally, not inside a guard).
 	$effect(() => {
+		// eslint-disable-next-line @typescript-eslint/no-unused-expressions
 		$page.url.pathname
 		openGroup = null
 		mobileOpen = false
@@ -76,10 +81,10 @@
 	<div class="navContainer">
         <span class="nav__brand">{brand}</span>
         <ul class="admin-nav__links">
-            {#each links as link}
+            {#each links as link (link.href)}
                 <li>
                     <a
-                        href={link.href}
+                        href={resolve(link.href as '/')}
                         class="admin-nav__link"
                         class:admin-nav__link--active={isLinkActive(link)}
                     >
@@ -87,7 +92,7 @@
                     </a>
                 </li>
             {/each}
-            {#each groups as group}
+            {#each groups as group (group.label)}
                 <li class="admin-nav__dropdown">
                     <button
                         type="button"
@@ -101,10 +106,10 @@
                     </button>
                     {#if openGroup === group.label}
                         <ul class="admin-nav__dropdown-menu">
-                            {#each group.links as link}
+                            {#each group.links as link (link.href)}
                                 <li>
                                     <a
-                                        href={link.href}
+                                        href={resolve(link.href as '/')}
                                         class="admin-nav__dropdown-link"
                                         class:admin-nav__dropdown-link--active={isLinkActive(link)}
                                     >
@@ -131,10 +136,10 @@
     </div>
     {#if mobileOpen}
         <ul class="admin-nav__mobile-menu">
-            {#each links as link}
+            {#each links as link (link.href)}
                 <li>
                     <a
-                        href={link.href}
+                        href={resolve(link.href as '/')}
                         class="admin-nav__mobile-link"
                         class:admin-nav__mobile-link--active={isLinkActive(link)}
                     >
@@ -142,12 +147,12 @@
                     </a>
                 </li>
             {/each}
-            {#each groups as group}
+            {#each groups as group (group.label)}
                 <li class="admin-nav__mobile-group-label">{group.label}</li>
-                {#each group.links as link}
+                {#each group.links as link (link.href)}
                     <li>
                         <a
-                            href={link.href}
+                            href={resolve(link.href as '/')}
                             class="admin-nav__mobile-link admin-nav__mobile-link--indent"
                             class:admin-nav__mobile-link--active={isLinkActive(link)}
                         >

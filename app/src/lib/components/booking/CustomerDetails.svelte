@@ -11,6 +11,7 @@
   }
 
   let {
+    // eslint-disable-next-line no-useless-assignment -- the null default is real: it's the fallback for unbound usage, even though this component always binds it in practice and never reads it back itself
     customer = $bindable<CustomerDetails | null>(null),
     onloginredirect,
     prefill = null,
@@ -95,7 +96,6 @@
       <button class="login-prompt__link" onclick={onloginredirect}>Log in</button>
     </p>
   {/if}
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div class="guest-form" onfocusout={handleFocusOut} role="group" aria-label="Guest details">
     <div class="name-row">
       <Input name="first_name" label="First name" bind:value={first_name} placeholder="Jane" required error={fieldErrors.first_name} />

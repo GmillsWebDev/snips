@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import Button from '$lib/components/ui/Button.svelte'
   import type { PageData, ActionData } from './$types'
 
@@ -17,7 +18,7 @@
 </svelte:head>
 
 <div class="page">
-  <a href="/booking/{data.booking.id}" class="back-link">← Back to booking</a>
+  <a href={resolve('/(customer)/booking/[id]', { id: data.booking.id })} class="back-link">← Back to booking</a>
 
   <div class="review-card">
     <div class="review-card__header">
@@ -43,7 +44,7 @@
           aria-label="Rating"
           onmouseleave={() => (hoverRating = 0)}
         >
-          {#each [1, 2, 3, 4, 5] as star}
+          {#each [1, 2, 3, 4, 5] as star (star)}
             <button
               type="button"
               role="radio"

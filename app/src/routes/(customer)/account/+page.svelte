@@ -4,6 +4,7 @@
   import Button from '$lib/components/ui/Button.svelte'
   import ComingSoon from '$lib/components/ui/ComingSoon.svelte'
   import { openCookieSettings } from '$lib/utils/cookieSettings'
+  import { resolve } from '$app/paths'
   import type { PageData, ActionData } from './$types'
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
@@ -40,7 +41,7 @@
 </svelte:head>
 
 <div class="account">
-  <a href="/dashboard" class="back-link">← Back to your bookings</a>
+  <a href={resolve('/dashboard')} class="back-link">← Back to your bookings</a>
 
   <header class="account__header">
     <h1>Account settings</h1>
@@ -256,7 +257,7 @@
   <section class="card">
     <h2 class="card__title">Cookie settings</h2>
     <p class="panel__subheading">
-      Control which cookies run on this site — see our <a href="/cookie-policy">cookie policy</a>
+      Control which cookies run on this site — see our <a href={resolve('/cookie-policy')}>cookie policy</a>
       for details.
     </p>
     <div class="card__actions">

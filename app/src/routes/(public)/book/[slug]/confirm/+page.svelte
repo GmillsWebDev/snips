@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/stores'
+  import { resolve } from '$app/paths'
   import Footer from '$lib/components/layout/Footer.svelte'
   import type { PageData } from './$types'
 
@@ -92,10 +93,10 @@
       </div>
     </div>
 
-    <a href="/book/{$page.params.slug}" class="confirm-page__new-booking">
+    <a href={resolve('/(public)/book/[slug]', { slug: $page.params.slug ?? '' })} class="confirm-page__new-booking">
       Make another booking
     </a>
-    <a href="/dashboard" class="confirm-page__new-booking">
+    <a href={resolve('/dashboard')} class="confirm-page__new-booking">
       View your bookings
     </a>
   </div>

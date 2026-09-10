@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import type { PageData } from './$types'
 
   let { data }: { data: PageData } = $props()
@@ -75,7 +76,7 @@
           {#each filtered as customer (customer.id)}
             <tr>
               <td class="customers-table__name">
-                <a href="/admin/customers/{customer.id}">
+                <a href={resolve('/(admin)/admin/customers/[id]', { id: customer.id })}>
                   {customer.firstName} {customer.lastName}
                 </a>
               </td>
@@ -94,7 +95,7 @@
                 </span>
               </td>
               <td class="customers-table__action">
-                <a href="/admin/customers/{customer.id}" class="view-btn">View</a>
+                <a href={resolve('/(admin)/admin/customers/[id]', { id: customer.id })} class="view-btn">View</a>
               </td>
             </tr>
           {/each}

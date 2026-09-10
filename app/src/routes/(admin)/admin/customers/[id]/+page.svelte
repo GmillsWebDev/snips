@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import Button from '$lib/components/ui/Button.svelte'
   import type { PageData, ActionData } from './$types'
 
@@ -29,7 +30,7 @@
 <div class="detail-page">
 
   <nav class="detail-page__nav">
-    <a href="/admin/customers" class="back-link">← Customers</a>
+    <a href={resolve('/admin/customers')} class="back-link">← Customers</a>
   </nav>
 
   <header class="detail-page__header">

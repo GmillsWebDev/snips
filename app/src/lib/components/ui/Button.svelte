@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
+
   type Variant = 'primary' | 'secondary' | 'disabled' | 'accept' | 'reject'
   type Size = 'sm' | 'md' | 'lg'
   type Edges = 'sharp' | 'soft' | 'round'
@@ -20,7 +22,7 @@
     loading?: boolean
     type?: 'button' | 'submit' | 'reset'
     onclick?: () => void
-    children: any
+    children: Snippet
   } = $props()
 </script>
 

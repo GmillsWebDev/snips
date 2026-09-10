@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import { Input, Button } from '$lib/components/ui'
   import Footer from '$lib/components/layout/Footer.svelte'
   import type { ActionData, PageData } from './$types'
@@ -20,7 +21,7 @@
         <h1>Check your email</h1>
         <p>We've sent a password reset link to your inbox.</p>
       </div>
-      <a href="/login">Back to login</a>
+      <a href={resolve('/login')}>Back to login</a>
     {:else}
       <div class="auth-card__header">
         <h1>Forgot password?</h1>
@@ -57,7 +58,7 @@
         </Button>
       </form>
 
-      <a href="/login" class="auth-card__footer">Back to login</a>
+      <a href={resolve('/login')} class="auth-card__footer">Back to login</a>
     {/if}
   </div>
 </div>

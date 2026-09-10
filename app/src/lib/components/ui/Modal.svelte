@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
+
   let {
     open = false,
     title = '',
@@ -8,7 +10,7 @@
     open?: boolean
     title?: string
     onclose?: () => void
-    children: any
+    children: Snippet
   } = $props()
 </script>
 

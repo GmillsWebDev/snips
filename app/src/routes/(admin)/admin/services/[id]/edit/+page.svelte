@@ -1,6 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import Button from '$lib/components/ui/Button.svelte'
   import type { PageData, ActionData } from './$types'
 
@@ -18,7 +19,7 @@
 <div class="form-page">
   <header class="form-page__header">
     <h1>Edit service</h1>
-    <a href="/admin/services" class="back-link">← Back to services</a>
+    <a href={resolve('/admin/services')} class="back-link">← Back to services</a>
   </header>
 
   <form
@@ -139,7 +140,7 @@
     </div>
 
     <div class="form-actions">
-      <Button variant="secondary" edges="soft" onclick={() => goto('/admin/services')}>Cancel</Button>
+      <Button variant="secondary" edges="soft" onclick={() => goto(resolve('/admin/services'))}>Cancel</Button>
       <Button type="submit" variant="primary" edges="soft" disabled={submitting} loading={submitting}>
         {submitting ? 'Saving…' : 'Save changes'}
       </Button>

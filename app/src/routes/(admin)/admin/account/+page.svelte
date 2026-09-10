@@ -2,6 +2,7 @@
   import { enhance } from '$app/forms'
   import { Input, Button } from '$lib/components/ui'
   import { openCookieSettings } from '$lib/utils/cookieSettings'
+  import { resolve } from '$app/paths'
   import type { PageData, ActionData } from './$types'
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
@@ -74,7 +75,7 @@
   <section class="card">
     <h2 class="card__title">Cookie settings</h2>
     <p class="panel__subheading">
-      Control which cookies run on this site — see our <a href="/cookie-policy">cookie policy</a>
+      Control which cookies run on this site — see our <a href={resolve('/cookie-policy')}>cookie policy</a>
       for details.
     </p>
     <div class="card__actions">

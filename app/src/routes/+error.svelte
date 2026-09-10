@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/stores'
+  import { resolve } from '$app/paths'
   import Button from '$lib/components/ui/Button.svelte'
 
   const messages: Record<number, { heading: string; body: string }> = {
@@ -30,7 +31,7 @@
     <h1 class="error-page__heading">{message.heading}</h1>
     <p class="error-page__body">{message.body}</p>
     <Button edges="soft" size="md" onclick={() => history.back()}>Go back</Button>
-    <a class="error-page__home" href="/">Return to home</a>
+    <a class="error-page__home" href={resolve('/')}>Return to home</a>
     <div class="error-page__timestamp">
       <span>Error timestamp:</span>
       <span>{new Date().toLocaleString()}</span>
