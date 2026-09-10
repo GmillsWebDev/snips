@@ -14,12 +14,12 @@ snips/
     src/
       lib/
         components/
-          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent, Toggle)
+          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent + CookieConsentBanner, Toggle)
           booking/            ← Booking flow specific components
           admin/              ← Admin dashboard specific components (ColourRow, settings/ — SettingsSection (shared collapsible-panel wrapper), BookingPreferences, CancellationPolicy, LoyaltyPoints, Waitlist, Notifications, DisplaySettings, Branding)
           charts/             ← Reusable Chart.js chart components (LineChart, BarChart, RingChart)
           landing/            ← Marketing / landing page components (Hero, Nav, Footer, Button)
-          layout/             ← App shell components (Nav — shared admin nav)
+          layout/             ← App shell components (Nav — shared admin nav; Footer — public/customer pages; AdminFooter — admin pages)
         server/               ← Server-only Supabase clients (never imported in browser code)
         utils/                ← Shared utility/helper functions
       routes/
