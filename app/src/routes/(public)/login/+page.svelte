@@ -1,6 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { Input, Button, Turnstile } from '$lib/components/ui'
+  import Footer from '$lib/components/layout/Footer.svelte'
   import type { ActionData, PageData } from './$types'
 
   let { data, form }: { data: PageData, form: ActionData } = $props()
@@ -12,6 +13,7 @@
   <title>Login — Jottem</title>
 </svelte:head>
 
+<div class="auth-page-shell">
 <div class="auth-page container">
   <div class="auth-card">
     <div class="auth-card__header">
@@ -78,12 +80,19 @@
     </p>
   </div>
 </div>
+  <Footer />
+</div>
 
 <style>
+  .auth-page-shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
   .auth-page {
+    flex: 1;
     display: flex;
     justify-content: center;
-    min-height: 100vh;
   }
   .auth-card__forgot {
     display: block;

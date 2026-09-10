@@ -3,6 +3,7 @@
   import Input from '$lib/components/ui/Input.svelte'
   import Button from '$lib/components/ui/Button.svelte'
   import ComingSoon from '$lib/components/ui/ComingSoon.svelte'
+  import { openCookieSettings } from '$lib/utils/cookieSettings'
   import type { PageData, ActionData } from './$types'
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
@@ -249,6 +250,20 @@
         </Button>
       </div>
     </form>
+  </section>
+
+  <!-- ── Cookie settings section ──────────────────────── -->
+  <section class="card">
+    <h2 class="card__title">Cookie settings</h2>
+    <p class="panel__subheading">
+      Control which cookies run on this site — see our <a href="/cookie-policy">cookie policy</a>
+      for details.
+    </p>
+    <div class="card__actions">
+      <Button type="button" edges="soft" variant="secondary" onclick={openCookieSettings}>
+        Manage cookie settings
+      </Button>
+    </div>
   </section>
 </div>
 

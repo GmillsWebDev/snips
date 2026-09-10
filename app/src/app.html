@@ -1,27 +1,10 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-F73WHTVP8S"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-
-      gtag('config', 'G-F73WHTVP8S');
-    </script>
-    <!-- Contentsquare -->
-    <script>
-      (function (c, s, q, u, a, r, e) {
-        c.hj=c.hj||function(){(c.hj.q=c.hj.q||[]).push(arguments)};
-        c._hjSettings = { hjid: a };
-        r = s.getElementsByTagName('head')[0];
-        e = s.createElement('script');
-        e.async = true;
-        e.src = q + c._hjSettings.hjid + u;
-        r.appendChild(e);
-      })(window, document, 'https://static.hj.contentsquare.net/c/csq-', '.js', 6764177);
-    </script>
+    <!-- Google Analytics and Contentsquare are no longer loaded here
+         unconditionally — both now load only after real user consent, via
+         $lib/components/ui/CookieConsent.svelte (mounted in the root
+         +layout.svelte). See CLAUDE.md's "Cookie Consent" entry. -->
     <meta charset="utf-8" />
     <link rel="icon" type="image/x-icon" href="%sveltekit.assets%/favicon.ico" />
     <link rel="icon" type="image/png" sizes="32x32" href="%sveltekit.assets%/favicon-32x32.png" />

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/stores'
+  import Footer from '$lib/components/layout/Footer.svelte'
   import type { PageData } from './$types'
 
   type StarType = 'full' | 'half' | 'empty'
@@ -138,12 +139,19 @@
       </div>
     </div>
   </main>
+  <Footer />
 </div>
 
 <style>
   .reviews-page {
+    display: flex;
+    flex-direction: column;
     min-height: 100vh;
     background: var(--color-bg);
+  }
+
+  .reviews-page > main {
+    flex: 1;
   }
 
   .reviews-page__header {

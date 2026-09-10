@@ -433,13 +433,14 @@ src/routes/
 │   ├── reset-password/
 │   ├── signout/
 │   ├── auth/callback/             Supabase OAuth / signup PKCE callback handler
-│   └── auth/confirm/              Shared token_hash-based confirm route for password reset, signup, and invite (device-agnostic — see CLAUDE.md "Routing Conventions")
+│   ├── auth/confirm/              Shared token_hash-based confirm route for password reset, signup, and invite (device-agnostic — see CLAUDE.md "Routing Conventions")
+│   └── cookie-policy/             GDPR cookie policy — placeholder copy, not legally reviewed (see CLAUDE.md "Cookie Consent")
 │
 ├── (customer)/                    Authed customers
 │   ├── dashboard/                 Upcoming + past bookings (tabbed), account settings link
 │   ├── booking/[id]/              Booking detail + cancel action
 │   ├── booking/[id]/review/       Review submission form (completed bookings only)
-│   └── account/                   Profile (name, phone), notification prefs (email)
+│   └── account/                   Profile (name, phone), notification prefs (email), cookie settings
 │
 ├── (admin)/                       Owner + staff
 │   ├── dashboard/                 Today's bookings, quick stats, expiry alerts
@@ -460,8 +461,9 @@ src/routes/
 │   ├── reviews/                   Reviews list + visibility toggle
 │   ├── discount-codes/            CRUD discount codes
 │   ├── waitlist/                  Waitlist management — Upcoming/Past tabs, grouped by date then service, date-range filter, close entry
-│   └── settings/                  Single page: booking prefs + loyalty + waitlist + notifications + display settings + branding
-│       └── billing/               Plan management (future Stripe — not yet built)
+│   ├── settings/                  Single page: booking prefs + loyalty + waitlist + notifications + display settings + branding
+│   │   └── billing/               Plan management (future Stripe — not yet built)
+│   └── account/                   Admin self-service: password change, cookie settings
 │
 └── api/
     └── validate-discount/         POST endpoint — validates a discount code at booking time
