@@ -1,5 +1,6 @@
 
 import { redirect, fail } from '@sveltejs/kit'
+import { verifyTurnstile } from '$lib/server/verifyTurnstile'
 import type { Actions, PageServerLoad } from './$types'
 
 // Load function to check if user is already authenticated
@@ -35,6 +36,11 @@ export const actions: Actions = {
     // Enforce minimum password length
     if (password.length < 10) {
       return fail(400, { error: 'Password must be at least 10 characters' })
+    }
+
+    const turnstileToken = form.get('cf-turnstile-response') as string | null
+    if (!(await verifyTurnstile(turnstileToken))) {
+      return fail(400, { error: 'Verification failed. Please try again.' })
     }
 
     // Attempt to register the user with Supabase

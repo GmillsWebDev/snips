@@ -3,6 +3,7 @@ import type { PageServerLoad, Actions } from './$types'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
 import { resolveCustomer } from '$lib/server/resolveCustomer'
 import { resolveChair } from '$lib/server/resolveChair'
+import { verifyTurnstile } from '$lib/server/verifyTurnstile'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type RewardTier = {
@@ -210,7 +211,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
   const admin = createSupabaseAdminClient()
 
-  const [servicesResult, barberResult, prefsResult, tiersResult, customerResult, brandingResult] = await Promise.all([
+  const [servicesResult, barberResult, prefsResult, tiersResult, customerResult, brandingResult, promoImagesResult] = await Promise.all([
     locals.supabase
       .from('services')
       .select('id, name, description, duration_minutes, price_pence')
@@ -249,6 +250,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
       .select('color_primary, color_on_primary, color_secondary, color_on_secondary, logo_url')
       .eq('shop_id', shopRaw.id)
       .maybeSingle(),
+    admin
+      .from('shop_promo_images')
+      .select('id, image_url')
+      .eq('shop_id', shopRaw.id)
+      .eq('is_active', true)
+      .order('display_order', { ascending: true }),
   ])
 
   if (servicesResult.error) throw servicesResult.error
@@ -284,6 +291,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     rewardTiers: (tiersResult.data ?? []) as RewardTier[],
     customerLoyaltyPoints: customerResult.data?.loyalty_points ?? null,
     branding: brandingResult.data ?? null,
+    promoImages: promoImagesResult.data ?? [],
     waitlistEnabled,
     customerWaitlistEntries,
     cancellationPolicy: {
@@ -300,6 +308,11 @@ export const actions: Actions = {
     const form = await request.formData()
     const parsed = parseBookingForm(form)
     if (!parsed) return fail(400, { error: 'Missing required booking details.' })
+
+    const turnstileToken = form.get('cf-turnstile-response') as string | null
+    if (!(await verifyTurnstile(turnstileToken))) {
+      return fail(400, { error: 'Verification failed. Please try again.' })
+    }
 
     const {
       service_id, start_at, first_name, last_name, email, phone,

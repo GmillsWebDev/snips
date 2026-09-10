@@ -5,3 +5,9 @@
 
 [build.environment]
   NODE_VERSION = "20"
+  # .env.test is deliberately public-safe (see its own header comment) — real
+  # secrets live in gitignored .env.test.local instead. Without this, Netlify's
+  # secret scanner false-positives on it: R2_BUCKET_NAME's value ("jottembranding")
+  # is a substring of the staging bucket/Worker name ("jottembrandingstaging"),
+  # which appears in this file legitimately.
+  SECRETS_SCAN_OMIT_PATHS = "app/.env.test"

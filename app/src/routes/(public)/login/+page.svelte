@@ -1,10 +1,11 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
-  import { Input, Button } from '$lib/components/ui'
+  import { Input, Button, Turnstile } from '$lib/components/ui'
   import type { ActionData, PageData } from './$types'
 
   let { data, form }: { data: PageData, form: ActionData } = $props()
   let loading = $state(false)
+  let turnstileToken = $state('')
 </script>
 
 <svelte:head>
@@ -32,6 +33,10 @@
         loading = true
         return async ({ update }) => {
           loading = false
+          // Turnstile tokens are single-use — clear it so a failed submit can't
+          // silently retry with the already-consumed token before the widget
+          // (remounted below via {#key form}) has issued a fresh one.
+          turnstileToken = ''
           await update()
         }
       }}
@@ -57,7 +62,13 @@
         Forgot your password?
       </a>
 
-      <Button type="submit" {loading}>
+      {#if data.turnstileEnabled}
+        {#key form}
+          <Turnstile siteKey={data.turnstileSiteKey} bind:token={turnstileToken} />
+        {/key}
+      {/if}
+
+      <Button type="submit" {loading} disabled={loading || (data.turnstileEnabled && !turnstileToken)}>
         Sign in
       </Button>
     </form>
@@ -78,4 +89,12 @@
     display: block;
     font-size: 0.75rem;
    }
+
+  .auth-card__error{
+    padding: 0.5rem;
+    border: 1px solid var(--color-error);
+    color: var(--color-error);
+    border-radius: 0.25rem;
+    margin-top: var(--space-2);
+  }
 </style>

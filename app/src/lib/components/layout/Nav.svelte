@@ -26,6 +26,7 @@
 				links: [
 					{ href: '/admin/discount-codes', label: 'Discount Codes', exact: false },
 					{ href: '/admin/services', label: 'Services', exact: false },
+					{ href: '/admin/promo-images', label: 'Promo Images', exact: false },
 					{ href: '/admin/schedule', label: 'Schedule', exact: false },
 					{ href: '/admin/blocked-slots', label: 'Blocked Slots', exact: false },
 					{ href: '/admin/settings', label: 'Settings', exact: false },
