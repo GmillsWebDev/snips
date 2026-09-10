@@ -10,6 +10,7 @@
   import CustomerDetails from '$lib/components/booking/CustomerDetails.svelte'
   import type { CustomerDetails as CustomerDetailsType } from '$lib/components/booking/CustomerDetails.svelte'
   import BookingSummary from '$lib/components/booking/BookingSummary.svelte'
+  import Footer from '$lib/components/layout/Footer.svelte'
 
   type Step = 'service' | 'datetime' | 'customer' | 'confirmation'
 
@@ -479,6 +480,7 @@
       </section>
     {/if}
   </main>
+  <Footer />
 </div>
 
 <style>

@@ -1,7 +1,12 @@
+<script lang="ts">
+  import Footer from '$lib/components/layout/Footer.svelte'
+</script>
+
 <svelte:head>
   <title>Check your email — Jottem</title>
 </svelte:head>
 
+<div class="auth-page-shell">
 <div class="auth-page container">
   <div class="auth-card">
     <div class="auth-card__header">
@@ -14,9 +19,18 @@
     <a href="/login">Back to login</a>
   </div>
 </div>
+  <Footer />
+</div>
 
 <style>
-  .auth-page { }
-  .auth-card { }
-  .auth-card__header { }
+  .auth-page-shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+  .auth-page {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+  }
 </style>

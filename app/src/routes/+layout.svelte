@@ -35,4 +35,4 @@
 </script>
 
 {@render children()}
-<CookieConsent />
+<CookieConsent isLoggedIn={data.user !== null} />

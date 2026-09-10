@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import CookieConsentBanner from './CookieConsentBanner.svelte'
-  import CookieConsentReopenButton from './CookieConsentReopenButton.svelte'
+  import { registerCookieSettingsHandler } from '$lib/utils/cookieSettings'
+
+  let { isLoggedIn = false }: { isLoggedIn?: boolean } = $props()
 
   type Consent = {
     analytics: boolean
@@ -110,11 +112,12 @@
     show = true
   }
 
-  onMount(loadConsent)
+  onMount(() => {
+    loadConsent()
+    registerCookieSettingsHandler(openSettings)
+  })
 </script>
 
 {#if show}
-  <CookieConsentBanner bind:consent onaccept={acceptAll} onreject={rejectAll} onsave={saveConsent} />
-{:else}
-  <CookieConsentReopenButton onclick={openSettings} />
+  <CookieConsentBanner {isLoggedIn} bind:consent onaccept={acceptAll} onreject={rejectAll} onsave={saveConsent} />
 {/if}

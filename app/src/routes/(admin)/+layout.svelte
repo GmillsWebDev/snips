@@ -2,6 +2,7 @@
 <script lang="ts">
 import '../../app.css'
   import Nav from '$lib/components/layout/Nav.svelte'
+  import AdminFooter from '$lib/components/layout/AdminFooter.svelte'
   let { children } = $props()
 </script>
 
@@ -10,6 +11,7 @@ import '../../app.css'
   <div class="admin-main">
     {@render children()}
   </div>
+  <AdminFooter />
 </div>
 
 <style>

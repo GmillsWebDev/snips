@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/stores'
+  import Footer from '$lib/components/layout/Footer.svelte'
   import type { PageData } from './$types'
 
   let { data }: { data: PageData } = $props()
@@ -36,6 +37,7 @@
   <title>Booking confirmed — {shop.name}</title>
 </svelte:head>
 
+<div class="confirm-page-shell">
 <div class="confirm-page">
   <div class="confirm-page__card container">
     <div class="confirm-page__icon" aria-hidden="true">✓</div>
@@ -98,10 +100,18 @@
     </a>
   </div>
 </div>
+  <Footer />
+</div>
 
 <style>
-  .confirm-page {
+  .confirm-page-shell {
+    display: flex;
+    flex-direction: column;
     min-height: 100vh;
+  }
+
+  .confirm-page {
+    flex: 1;
     background: var(--color-bg);
     display: flex;
     align-items: flex-start;

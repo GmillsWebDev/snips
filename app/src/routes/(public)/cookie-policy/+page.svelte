@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/stores'
+  import Footer from '$lib/components/layout/Footer.svelte'
 </script>
 
 <svelte:head>
@@ -55,11 +56,13 @@
     <h2>Changing your choice</h2>
     <p>
       Your preference is stored for around six months, after which you'll be asked again. You can
-      change it at any time via the cookie settings button, or by clearing your browser's site
-      data for this domain.
+      change it at any time via the "Cookie settings" link in the page footer — or, if you're
+      signed in, under Account Settings — or by clearing your browser's site data for this domain.
     </p>
   </section>
 </main>
+
+<Footer />
 
 <style>
   .policy {

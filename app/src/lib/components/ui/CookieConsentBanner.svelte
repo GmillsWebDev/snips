@@ -1,11 +1,13 @@
 <script lang="ts">
   let {
     consent = $bindable(),
+    isLoggedIn = false,
     onaccept,
     onreject,
     onsave,
   }: {
     consent: { analytics: boolean; recording: boolean }
+    isLoggedIn?: boolean
     onaccept: () => void
     onreject: () => void
     onsave: () => void
@@ -17,6 +19,11 @@
     We use cookies for <strong>site analytics</strong> and <strong>product diagnostics</strong> to
     help us understand usage and improve the product. You can choose which of these run on this
     site — see our <a href="/cookie-policy">cookie policy</a> for details.
+    {#if isLoggedIn}
+      You can update this anytime under Account Settings.
+    {:else}
+      You can update this anytime using the "Cookie settings" link in the page footer.
+    {/if}
   </p>
 
   <div class="cookie-consent__options">
