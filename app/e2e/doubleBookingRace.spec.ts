@@ -45,6 +45,10 @@ test('two simultaneous booking requests for the identical slot: one succeeds, on
     email,
     phone: '07700900002',
     is_guest: 'true',
+    // Matches TURNSTILE_TEST_BYPASS_TOKEN in $lib/server/verifyTurnstile.ts —
+    // not imported directly since e2e specs run outside SvelteKit's Vite
+    // build and can't resolve $lib/$env aliases.
+    'cf-turnstile-response': 'playwright-test-bypass',
   })
 
   // SvelteKit's built-in CSRF check requires the Origin header to match the

@@ -45,6 +45,10 @@ async function submitGuestBooking(
       email,
       phone: '07700900003',
       is_guest: 'true',
+      // Matches TURNSTILE_TEST_BYPASS_TOKEN in $lib/server/verifyTurnstile.ts
+      // — not imported directly since e2e specs run outside SvelteKit's Vite
+      // build and can't resolve $lib/$env aliases.
+      'cf-turnstile-response': 'playwright-test-bypass',
     },
     headers: { 'x-sveltekit-action': 'true', origin },
   })

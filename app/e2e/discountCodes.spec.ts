@@ -124,6 +124,11 @@ test.describe('discount codes', () => {
           is_guest: 'true',
           discount_code_id: validated.discountCodeId,
           discount_amount_pence: String(validated.discountAmountPence),
+          // Matches TURNSTILE_TEST_BYPASS_TOKEN in
+          // $lib/server/verifyTurnstile.ts — not imported directly since
+          // e2e specs run outside SvelteKit's Vite build and can't resolve
+          // $lib/$env aliases.
+          'cf-turnstile-response': 'playwright-test-bypass',
         },
         headers: { 'x-sveltekit-action': 'true', origin },
       })
