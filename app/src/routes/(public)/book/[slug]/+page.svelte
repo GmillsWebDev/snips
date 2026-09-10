@@ -356,14 +356,6 @@
     </div>
   </header>
 
-  {#if data.promoImages.length > 0}
-    <div class="booking-page__promo-images container">
-      {#each data.promoImages as promoImage (promoImage.id)}
-        <img src={promoImage.image_url} alt="" class="booking-page__promo-image" />
-      {/each}
-    </div>
-  {/if}
-
   <main class="container">
     <div class="booking-page__card">
       <h1>Book an appointment</h1>
@@ -469,6 +461,23 @@
         </div>
       {/if}
     </div>
+
+    {#if data.promoImages.length > 0}
+      <section class="booking-page__gallery">
+        <h2 class="booking-page__gallery-title">Gallery</h2>
+        <div class="booking-page__gallery-grid">
+          {#each data.promoImages as promoImage (promoImage.id)}
+            <img
+              src={promoImage.image_url}
+              alt="{shop.name} work sample"
+              loading="lazy"
+              decoding="async"
+              class="booking-page__gallery-image"
+            />
+          {/each}
+        </div>
+      </section>
+    {/if}
   </main>
 </div>
 
@@ -500,20 +509,42 @@
     object-fit: contain;
   }
 
-  /* Minimal strip for now — real gallery/carousel layout is a later pass */
-  .booking-page__promo-images {
-    display: flex;
-    gap: var(--space-3);
-    overflow-x: auto;
-    padding: var(--space-4) var(--space-4) 0;
+  /* Below the booking form, not competing with it — a visitor here already
+     wants to book; the gallery is for browsing afterward, not persuading
+     beforehand. A full trust-building promo page is a future, separate
+     feature. */
+  .booking-page__gallery {
+    max-width: 640px;
+    margin: var(--space-6) auto 0;
   }
 
-  .booking-page__promo-image {
-    height: 120px;
-    width: auto;
-    flex-shrink: 0;
-    object-fit: cover;
+  .booking-page__gallery-title {
+    font-size: var(--font-size-lg);
+    color: var(--color-text);
+    margin-bottom: var(--space-4);
+  }
+
+  /* CSS multi-column masonry, not `grid-template-rows: masonry` — that's
+     still unsupported in Chrome/Safari. Column-based packing also suits
+     admin-uploaded images of any aspect ratio (portrait/landscape/square)
+     without any layout logic of our own. */
+  .booking-page__gallery-grid {
+    columns: 2;
+    column-gap: var(--space-3);
+  }
+
+  @media (min-width: 640px) {
+    .booking-page__gallery-grid {
+      columns: 3;
+    }
+  }
+
+  .booking-page__gallery-image {
+    width: 100%;
+    display: block;
+    margin-bottom: var(--space-3);
     border-radius: var(--radius-md);
+    break-inside: avoid;
   }
 
   .booking-page__shop-name {
