@@ -1,6 +1,7 @@
 import { redirect, fail } from '@sveltejs/kit'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { postAuthRedirectPath } from '$lib/server/postAuthRedirect'
+import { verifyTurnstile } from '$lib/server/verifyTurnstile'
 import type { Actions, PageServerLoad } from './$types'
 
 // Honours an explicit redirectTo (e.g. bounced back here from a guarded page);
@@ -25,6 +26,11 @@ export const actions: Actions = {
 
     if (!email || !password) {
       return fail(400, { error: 'Email and password are required' })
+    }
+
+    const turnstileToken = form.get('cf-turnstile-response') as string | null
+    if (!(await verifyTurnstile(turnstileToken))) {
+      return fail(400, { error: 'Verification failed. Please try again.' })
     }
 
     const { data, error } = await locals.supabase.auth.signInWithPassword({

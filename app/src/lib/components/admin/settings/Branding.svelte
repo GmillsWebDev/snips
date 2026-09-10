@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { enhance } from '$app/forms'
   import Button from '$lib/components/ui/Button.svelte'
   import ColourRow from '$lib/components/admin/ColourRow.svelte'
   import { getContrastRatio, getContrastRating } from '$lib/utils/contrast'
+  import { uploadImage } from '$lib/utils/uploadToR2'
+  import { MAX_UPLOAD_SIZE_BYTES, formatBytesAsMb } from '$lib/utils/media'
   import SettingsSection from '$lib/components/admin/settings/SettingsSection.svelte'
 
   type ClientBranding = {
@@ -11,6 +14,7 @@
     color_secondary: string
     color_on_primary: string
     color_on_secondary: string
+    logo_url: string | null
   }
 
   type BrandingForm = {
@@ -20,6 +24,9 @@
       color_secondary?: string
       color_on_primary?: string
       color_on_secondary?: string
+    }
+    logoErrors?: {
+      form?: string
     }
   }
 
@@ -46,11 +53,67 @@
   let bypassWarning = $state(false)
   let brandingFormEl: HTMLFormElement | null = null
 
+  let logoFormEl: HTMLFormElement | null = null
+  let pendingLogoUrl = $state('')
+  let logoUploading = $state(false)
+  let logoUploadError = $state('')
+  let pendingLogoFile: File | null = $state(null)
+  let showReplaceLogoWarning = $state(false)
+
+  function handleLogoChange(event: Event) {
+    const input = event.currentTarget as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+
+    logoUploadError = ''
+
+    // Only one logo is ever stored — a new upload replaces and deletes the
+    // current one server-side. Nothing to lose on the very first upload, so
+    // only warn when there's an existing logo that would actually be replaced.
+    if (branding.logo_url) {
+      pendingLogoFile = file
+      showReplaceLogoWarning = true
+      return
+    }
+
+    startLogoUpload(file)
+  }
+
+  async function startLogoUpload(file: File) {
+    logoUploadError = ''
+    logoUploading = true
+    try {
+      pendingLogoUrl = await uploadImage(file, 'logo')
+      // Svelte batches DOM updates onto a microtask — without this, requestSubmit()
+      // can fire before the hidden logo_url input actually reflects pendingLogoUrl,
+      // submitting an empty value and hitting the server's "No image was uploaded" guard.
+      await tick()
+      logoFormEl?.requestSubmit()
+    } catch (err) {
+      logoUploadError = err instanceof Error ? err.message : 'Upload failed. Please try again.'
+    } finally {
+      logoUploading = false
+    }
+  }
+
+  function confirmReplaceLogo() {
+    showReplaceLogoWarning = false
+    const file = pendingLogoFile
+    pendingLogoFile = null
+    if (file) startLogoUpload(file)
+  }
+
+  function cancelReplaceLogo() {
+    showReplaceLogoWarning = false
+    pendingLogoFile = null
+  }
+
   let ratioPrimary   = $derived(getContrastRatio(pickerPrimary, pickerOnPrimary))
   let ratioSecondary = $derived(getContrastRatio(pickerSecondary, pickerOnSecondary))
   let contrastPrimary   = $derived(getContrastRating(ratioPrimary))
   let contrastSecondary = $derived(getContrastRating(ratioSecondary))
-  let open = $derived(!!form?.brandingErrors || showContrastWarning)
+  let open = $derived(!!form?.brandingErrors || !!form?.logoErrors || showContrastWarning || showReplaceLogoWarning)
 
   $effect(() => {
     pickerPrimary     = branding.color_primary
@@ -65,6 +128,67 @@
 </script>
 
 <SettingsSection title="Branding" {open}>
+  <div class="logo-section">
+    <span class="logo-section__label">Logo</span>
+
+    {#if branding.logo_url}
+      <img src={branding.logo_url} alt="Current logo" class="logo-section__preview" />
+    {/if}
+
+    <p class="logo-section__hint">
+      Only one logo is stored at a time — uploading a new one replaces and permanently deletes the current one.
+      Use a transparent background so the logo sits cleanly on any colour; a free tool like
+      <a href="https://www.remove.bg" target="_blank" rel="noopener noreferrer">remove.bg</a>
+      can strip the background from an existing image for you.
+    </p>
+
+    <form
+      method="POST"
+      action="?/updateLogo"
+      bind:this={logoFormEl}
+      use:enhance={() => async ({ update }) => { await update() }}
+    >
+      <input type="hidden" name="logo_url" value={pendingLogoUrl} />
+      <input
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        disabled={logoUploading}
+        onchange={handleLogoChange}
+      />
+      <p class="logo-section__filehint">
+        PNG, JPEG or WEBP — up to {formatBytesAsMb(MAX_UPLOAD_SIZE_BYTES.logo)}
+      </p>
+    </form>
+
+    {#if logoUploading}
+      <span class="logo-section__status">Uploading…</span>
+    {/if}
+
+    {#if logoUploadError}
+      <p class="form-error">{logoUploadError}</p>
+    {/if}
+
+    {#if form?.logoErrors?.form}
+      <p class="form-error">{form.logoErrors.form}</p>
+    {/if}
+
+    {#if showReplaceLogoWarning}
+      <div class="settings-warning">
+        <p class="settings-warning__text">
+          This will replace your current logo — the old one will be permanently deleted and can't be recovered.
+        </p>
+        <div class="settings-warning__actions">
+          <Button type="button" edges="soft" onclick={confirmReplaceLogo}>Replace logo</Button>
+          <button type="button" class="settings-warning__dismiss" onclick={cancelReplaceLogo}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    {/if}
+  </div>
+
+  <hr class="divider" />
+
   <form
     method="POST"
     action="?/updateBranding"
@@ -159,12 +283,12 @@
     {/if}
 
     {#if showContrastWarning}
-      <div class="contrast-warning">
-        <p class="contrast-warning__text">
+      <div class="settings-warning">
+        <p class="settings-warning__text">
           One or more colour pairs don't meet WCAG AA contrast (4.5:1) for normal text.
           Affected users may have difficulty reading button labels.
         </p>
-        <div class="contrast-warning__actions">
+        <div class="settings-warning__actions">
           <Button
             type="button"
             edges="soft"
@@ -174,7 +298,7 @@
           </Button>
           <button
             type="button"
-            class="contrast-warning__dismiss"
+            class="settings-warning__dismiss"
             onclick={() => { showContrastWarning = false }}
           >
             Go back and adjust
@@ -202,6 +326,50 @@
     border: none;
     border-top: 1px solid var(--color-border);
     margin: 0;
+  }
+
+  .logo-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding-bottom: var(--space-4);
+  }
+
+  .logo-section__label {
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .logo-section__hint {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    line-height: 1.5;
+
+    & a {
+      color: var(--color-primary);
+    }
+  }
+
+  .logo-section__filehint {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-subtle);
+    margin-top: var(--space-1);
+  }
+
+  .logo-section__preview {
+    max-width: 200px;
+    max-height: 80px;
+    object-fit: contain;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: var(--space-2);
+    background: var(--color-bg);
+  }
+
+  .logo-section__status {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
   }
 
   .form-error {
@@ -292,7 +460,7 @@
 
   /* ── Contrast warning ───────────────────────── */
 
-  .contrast-warning {
+  .settings-warning {
     margin-top: var(--space-4);
     padding: var(--space-4);
     background: var(--color-pending-bg);
@@ -303,20 +471,20 @@
     gap: var(--space-3);
   }
 
-  .contrast-warning__text {
+  .settings-warning__text {
     font-size: var(--font-size-sm);
     color: var(--color-pending-text);
     line-height: 1.5;
   }
 
-  .contrast-warning__actions {
+  .settings-warning__actions {
     display: flex;
     align-items: center;
     gap: var(--space-3);
     flex-wrap: wrap;
   }
 
-  .contrast-warning__dismiss {
+  .settings-warning__dismiss {
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
     background: none;

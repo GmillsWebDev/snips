@@ -6,7 +6,14 @@
       "Bash(\\\\.svelte\")",
       "Bash(node -e \"console.log\\(new Date\\(1776513332146\\).toISOString\\(\\)\\)\")",
       "Bash(python3 -c \"import datetime; print\\(datetime.datetime.fromtimestamp\\(1776513332146/1000, tz=datetime.timezone.utc\\)\\)\")",
-      "Bash(python3 -c \"import datetime; print\\(datetime.datetime.fromtimestamp\\(1775852601394/1000, tz=datetime.timezone.utc\\)\\)\")"
+      "Bash(python3 -c \"import datetime; print\\(datetime.datetime.fromtimestamp\\(1775852601394/1000, tz=datetime.timezone.utc\\)\\)\")",
+      "Bash(npm audit *)",
+      "Bash(node -e ' *)",
+      "Bash(npm run *)",
+      "Bash(npx eslint *)",
+      "Bash(npx prettier *)",
+      "Bash(git check-ignore *)",
+      "Bash(git status *)"
     ]
   }
 }

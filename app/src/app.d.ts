@@ -17,6 +17,10 @@ declare global {
     csqLoaded?: boolean
     hj?: ((...args: unknown[]) => void) & { q?: unknown[][] }
     _hjSettings?: { hjid: string | number }
+    turnstile?: {
+      render: (container: HTMLElement, options: Record<string, unknown>) => string
+      remove: (widgetId: string) => void
+    }
   }
 }
 

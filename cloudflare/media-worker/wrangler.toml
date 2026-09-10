@@ -1,0 +1,14 @@
+name = "jottembranding"
+main = "src/index.ts"
+compatibility_date = "2026-08-31"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "jottembranding"
+
+[env.staging]
+name = "jottembrandingstaging"
+
+[[env.staging.r2_buckets]]
+binding = "BUCKET"
+bucket_name = "jottembrandingstaging"

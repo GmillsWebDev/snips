@@ -112,6 +112,29 @@ color_on_secondary text NOT NULL DEFAULT '#ffffff'   -- text on secondary backgr
 
 > All four colour columns are full hex strings with `#` prefix. The admin branding settings page validates and normalises 3-digit shorthand before writing. A WCAG AA contrast checker (`$lib/utils/contrast.ts`) warns the admin when either colour pair falls below 4.5:1.
 
+### `platform_feature_flags`
+```sql
+id          uuid PK
+key         text UNIQUE NOT NULL
+enabled     boolean NOT NULL DEFAULT true
+description text
+updated_at  timestamptz
+```
+
+> Added `20260829000003_platform_feature_flags.sql`, on branch `feature/cloudeflare` — code-complete and verified, ready to merge to `main` as of 2026-09-10. Platform-wide (not shop-scoped), no RLS policies at all — read only via the service-role admin client, since this is an ops-level kill switch (e.g. "disable Turnstile without a redeploy if Cloudflare itself is degraded"), not a shop-owner setting like `shop_preferences`. Currently one row: `turnstile_enabled`. See CLAUDE.md's "Bot Protection" Quick Reference entry and PROJECT-LOG.md for the full design and current (blocked) status.
+
+### `shop_promo_images`
+```sql
+id             uuid PK
+shop_id        uuid → shops
+image_url      text NOT NULL   -- Cloudflare R2 object URL, served via a Worker — see CLAUDE.md
+display_order  integer NOT NULL DEFAULT 0
+is_active      boolean NOT NULL DEFAULT true
+created_at     timestamptz
+```
+
+> Added `20260831000000_shop_promo_images.sql`, on branch `feature/cloudeflare` — code-complete and verified, ready to merge to `main` as of 2026-09-10. Admin-managed at `/admin/promo-images` (up to 10 active images per shop, app-enforced cap — not a DB constraint), rendered on the public booking page. RLS follows the `discount_codes` public-read + owner-all shape (`spi_public_read`/`spi_admin_all`), not `loyalty_reward_tiers`' customer-gated one, since these are meant for anonymous booking-page visitors. Images are hosted on Cloudflare R2, not Supabase Storage — see CLAUDE.md's "Media Storage (Cloudflare R2)" Quick Reference entry and `R2-MEDIA-UPLOAD-PLAN.md` for the full design and current status. `client_branding.logo_url` (below) uses the same R2 storage/upload pipeline.
+
 ### `client_types`
 ```sql
 id         uuid PK
@@ -429,6 +452,7 @@ src/routes/
 │   ├── customers/                 Customer list + loyalty points
 │   │   └── [id]/                  Customer detail + loyalty log + manual adjust + redeem
 │   ├── services/                  CRUD services (+ /new, /[id]/edit)
+│   ├── promo-images/               CRUD promo/showcase images (+ /new) — R2-backed, 10 active per shop cap
 │   ├── barbers/                   CRUD barbers — multi plan only (not yet built)
 │   ├── schedule/                  Availability rules (per barber, per day, split shifts)
 │   ├── blocked-slots/             One-off + recurring blocked slots, expiry management
