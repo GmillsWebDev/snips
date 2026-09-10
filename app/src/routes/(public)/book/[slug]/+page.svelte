@@ -320,6 +320,21 @@
 
 <svelte:head>
   <title>Book an appointment — {shop.name}</title>
+  <meta name="description" content="Book an appointment at {shop.name} online — choose a service, pick a time, and confirm in minutes." />
+  <link rel="canonical" href="{$page.url.origin}{$page.url.pathname}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Book an appointment — {shop.name}" />
+  <meta property="og:description" content="Book an appointment at {shop.name} online — choose a service, pick a time, and confirm in minutes." />
+  <meta property="og:url" content="{$page.url.origin}{$page.url.pathname}" />
+  {#if data.branding?.logo_url}
+    <meta property="og:image" content={data.branding.logo_url} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={data.branding.logo_url} />
+  {:else}
+    <meta name="twitter:card" content="summary" />
+  {/if}
+  <meta name="twitter:title" content="Book an appointment — {shop.name}" />
+  <meta name="twitter:description" content="Book an appointment at {shop.name} online — choose a service, pick a time, and confirm in minutes." />
 </svelte:head>
 
 <div
@@ -433,6 +448,9 @@
                 customer={booking.customer}
                 {appliedDiscount}
                 {appliedLoyaltyReward}
+                cancellationPolicy={data.cancellationPolicy}
+                turnstileEnabled={data.turnstileEnabled}
+                turnstileSiteKey={data.turnstileSiteKey}
                 offers={offerSection}
                 onback={() => {
                   step = booking.customer?.is_guest ? 'customer' : 'datetime'
@@ -443,6 +461,23 @@
         </div>
       {/if}
     </div>
+
+    {#if data.promoImages.length > 0}
+      <section class="booking-page__gallery">
+        <h2 class="booking-page__gallery-title">Gallery</h2>
+        <div class="booking-page__gallery-grid">
+          {#each data.promoImages as promoImage (promoImage.id)}
+            <img
+              src={promoImage.image_url}
+              alt="{shop.name} work sample"
+              loading="lazy"
+              decoding="async"
+              class="booking-page__gallery-image"
+            />
+          {/each}
+        </div>
+      </section>
+    {/if}
   </main>
 </div>
 
@@ -469,9 +504,47 @@
   }
 
   .booking-page__logo {
-    height: 2.5rem;
+    height: 4.5rem;
     width: auto;
     object-fit: contain;
+  }
+
+  /* Below the booking form, not competing with it — a visitor here already
+     wants to book; the gallery is for browsing afterward, not persuading
+     beforehand. A full trust-building promo page is a future, separate
+     feature. */
+  .booking-page__gallery {
+    max-width: 640px;
+    margin: var(--space-6) auto 0;
+  }
+
+  .booking-page__gallery-title {
+    font-size: var(--font-size-lg);
+    color: var(--color-text);
+    margin-bottom: var(--space-4);
+  }
+
+  /* CSS multi-column masonry, not `grid-template-rows: masonry` — that's
+     still unsupported in Chrome/Safari. Column-based packing also suits
+     admin-uploaded images of any aspect ratio (portrait/landscape/square)
+     without any layout logic of our own. */
+  .booking-page__gallery-grid {
+    columns: 2;
+    column-gap: var(--space-3);
+  }
+
+  @media (min-width: 640px) {
+    .booking-page__gallery-grid {
+      columns: 3;
+    }
+  }
+
+  .booking-page__gallery-image {
+    width: 100%;
+    display: block;
+    margin-bottom: var(--space-3);
+    border-radius: var(--radius-md);
+    break-inside: avoid;
   }
 
   .booking-page__shop-name {

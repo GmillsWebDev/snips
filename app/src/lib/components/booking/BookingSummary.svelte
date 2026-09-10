@@ -3,6 +3,7 @@
   import { page } from '$app/stores'
   import { enhance } from '$app/forms'
   import Button from '$lib/components/ui/Button.svelte'
+  import Turnstile from '$lib/components/ui/Turnstile.svelte'
   import type { CustomerDetails } from '$lib/components/booking/CustomerDetails.svelte'
 
   type Service = {
@@ -28,6 +29,13 @@
     rewardValuePence: number | null
   }
 
+  type CancellationPolicy = {
+    enabled: boolean
+    chargeHours: number
+    blockHours: number
+    wording: string | null
+  }
+
   let {
     shop_name,
     service,
@@ -36,6 +44,9 @@
     customer,
     appliedDiscount = null,
     appliedLoyaltyReward = null,
+    cancellationPolicy = null,
+    turnstileEnabled = false,
+    turnstileSiteKey = '',
     offers = null,
     onback,
   }: {
@@ -46,11 +57,15 @@
     customer: CustomerDetails
     appliedDiscount?: AppliedDiscount | null
     appliedLoyaltyReward?: AppliedLoyaltyReward | null
+    cancellationPolicy?: CancellationPolicy | null
+    turnstileEnabled?: boolean
+    turnstileSiteKey?: string
     offers?: Snippet | null
     onback: () => void
   } = $props()
 
   let submitting = $state(false)
+  let turnstileToken = $state('')
 
   let formError = $derived(($page.form as { error?: string } | null)?.error ?? null)
 
@@ -153,6 +168,13 @@
   </div>
 </div>
 
+{#if cancellationPolicy?.enabled && cancellationPolicy.wording}
+  <div class="summary__section summary__policy">
+    <h3 class="summary__heading">Cancellation policy</h3>
+    <p class="summary__policy-text">{cancellationPolicy.wording}</p>
+  </div>
+{/if}
+
 {#if formError}
   <p class="summary__error" role="alert">{formError}</p>
 {/if}
@@ -164,6 +186,10 @@
     submitting = true
     return async ({ update }) => {
       await update()
+      // Turnstile tokens are single-use — clear it so a failed submit can't
+      // silently retry with the already-consumed token before the widget
+      // (remounted above via {#key $page.form}) has issued a fresh one.
+      turnstileToken = ''
       submitting = false
     }
   }}
@@ -191,9 +217,20 @@
     {@render offers()}
   {/if}
 
+  {#if turnstileEnabled}
+    {#key $page.form}
+      <Turnstile siteKey={turnstileSiteKey} bind:token={turnstileToken} />
+    {/key}
+  {/if}
+
   <div class="confirm-actions">
     <Button edges="soft" variant="secondary" type="button" onclick={onback}>Back</Button>
-    <Button edges="soft" type="submit" disabled={submitting} loading={submitting}>
+    <Button
+      edges="soft"
+      type="submit"
+      disabled={submitting || (turnstileEnabled && !turnstileToken)}
+      loading={submitting}
+    >
       Confirm booking
     </Button>
   </div>
@@ -285,5 +322,16 @@
 
   .summary__loyalty-saving {
     font-weight: 600;
+  }
+
+  .summary__policy {
+    margin-bottom: var(--space-4);
+  }
+
+  .summary__policy-text {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    line-height: 1.5;
+    white-space: pre-line;
   }
 </style>

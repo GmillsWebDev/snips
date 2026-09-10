@@ -248,7 +248,7 @@
 </script>
 
 <svelte:head>
-  <title>Blocked Slots — Snips Admin</title>
+  <title>Blocked Slots — Jottem Admin</title>
 </svelte:head>
 
 <div class="blocks-page">

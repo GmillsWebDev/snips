@@ -1,4 +1,6 @@
 import { redirect, fail } from '@sveltejs/kit'
+import { createSupabaseAdminClient } from '$lib/server/supabase'
+import { resolveCustomerRows } from '$lib/server/resolveCustomerIds'
 import type { PageServerLoad, Actions } from './$types'
 
 export type NotificationPrefs = {
@@ -26,31 +28,42 @@ const DEFAULT_PREFS: NotificationPrefs = {
   smsReminders: false,
 }
 
+const CUSTOMER_SELECT = `
+  id,
+  first_name,
+  last_name,
+  phone,
+  customer_notification_preferences (
+    email_confirmations,
+    email_reminders,
+    whatsapp_confirmations,
+    whatsapp_reminders,
+    sms_confirmations,
+    sms_reminders
+  )
+`
+
+// A person can have one `customers` row per shop they've used (see
+// resolveCustomerRows). Profile fields (name/phone) are the same person
+// regardless of shop, so updates propagate to every row; the account page
+// only ever displays one canonical profile, sourced from the first row.
 export const load: PageServerLoad = async ({ locals }) => {
   const { user } = await locals.safeGetSession()
   if (!user) return redirect(303, '/login')
 
-  const { data: customer, error: customerErr } = await locals.supabase
+  const admin = createSupabaseAdminClient()
+  const customerRows = await resolveCustomerRows(admin, user.id, user.email)
+
+  if (customerRows.length === 0) return redirect(303, '/dashboard')
+
+  const { data: customers, error: customerErr } = await admin
     .from('customers')
-    .select(`
-      id,
-      first_name,
-      last_name,
-      phone,
-      customer_notification_preferences (
-        email_confirmations,
-        email_reminders,
-        whatsapp_confirmations,
-        whatsapp_reminders,
-        sms_confirmations,
-        sms_reminders
-      )
-    `)
-    .eq('user_id', user.id)
-    .single()
+    .select(CUSTOMER_SELECT)
+    .in('id', customerRows.map(row => row.id))
 
-  if (customerErr || !customer) return redirect(303, '/dashboard')
+  if (customerErr || !customers || customers.length === 0) return redirect(303, '/dashboard')
 
+  const customer = customers[0]
   const prefs = Array.isArray(customer.customer_notification_preferences)
     ? customer.customer_notification_preferences[0]
     : customer.customer_notification_preferences
@@ -88,6 +101,8 @@ export const actions: Actions = {
     if (!firstName) return fail(400, { profileError: 'First name is required', firstName, lastName, phone })
     if (!lastName)  return fail(400, { profileError: 'Last name is required',  firstName, lastName, phone })
 
+    // Matches every customers row for this user (one per shop) — updating by
+    // user_id alone, with no .single()/.maybeSingle(), already applies to all.
     const { error: updateErr } = await locals.supabase
       .from('customers')
       .update({ first_name: firstName, last_name: lastName, phone: phone || null })
@@ -102,13 +117,12 @@ export const actions: Actions = {
     const { user } = await locals.safeGetSession()
     if (!user) return fail(403, { notifError: 'Not authenticated' })
 
-    const { data: customer, error: customerErr } = await locals.supabase
+    const { data: customers, error: customerErr } = await locals.supabase
       .from('customers')
       .select('id')
       .eq('user_id', user.id)
-      .single()
 
-    if (customerErr || !customer) return fail(403, { notifError: 'Customer not found' })
+    if (customerErr || !customers || customers.length === 0) return fail(403, { notifError: 'Customer not found' })
 
     const form = await request.formData()
     const prefs = {
@@ -123,7 +137,7 @@ export const actions: Actions = {
 
     const { error: upsertErr } = await locals.supabase
       .from('customer_notification_preferences')
-      .upsert({ customer_id: customer.id, ...prefs }, { onConflict: 'customer_id' })
+      .upsert(customers.map(c => ({ customer_id: c.id, ...prefs })), { onConflict: 'customer_id' })
 
     if (upsertErr) return fail(500, { notifError: 'Failed to save preferences. Please try again.' })
 

@@ -1,6 +1,8 @@
-# CLAUDE.md — Snips Project Conventions
+# CLAUDE.md — Jottem Project Conventions
 
 This file instructs AI agents and coding assistants on the conventions, patterns and structure used in this project. Always follow these rules when generating or editing code.
+
+This file holds **rules and quick-reference facts only**. For narrative history — session write-ups, bugs found and fixed, gotchas, and the reasoning behind non-obvious decisions — see `PROJECT-LOG.md`. For current architecture (schema, routes, edge functions, RLS), see `barbershop-booking-app-plan.md`. For what's done and what's next, see `barbershop-build-steps.md`.
 
 ---
 
@@ -12,9 +14,9 @@ snips/
     src/
       lib/
         components/
-          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent)
+          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent, Toggle)
           booking/            ← Booking flow specific components
-          admin/              ← Admin dashboard specific components (ColourRow)
+          admin/              ← Admin dashboard specific components (ColourRow, settings/ — SettingsSection (shared collapsible-panel wrapper), BookingPreferences, CancellationPolicy, LoyaltyPoints, Waitlist, Notifications, DisplaySettings, Branding)
           charts/             ← Reusable Chart.js chart components (LineChart, BarChart, RingChart)
           landing/            ← Marketing / landing page components (Hero, Nav, Footer, Button)
           layout/             ← App shell components (Nav — shared admin nav)
@@ -70,6 +72,7 @@ $: doubled = count * 2
 - Use `onclick` not `on:click` for event handlers
 - Use `export type Foo = { ... }` to export TypeScript types from a `.svelte` file — this is fine. The banned pattern is `export let` for props
 - **Never destructure `data` at the top of a page component.** Always reference `data.x` directly in the template. Destructuring (`const { booking } = data`) copies the value at mount and breaks reactivity when SvelteKit updates `data` during same-route navigation (e.g. `/admin/bookings/[id]` → another `[id]`).
+- **A Svelte 5 `$effect` that returns early before reading its reactive dependency never re-runs.** If the effect body checks a guard condition and `return`s *before* reading the reactive value it's meant to track, and the guard is true on the very first run, Svelte's dependency tracker registers zero dependencies for that run and the effect never fires again. Read every reactive dependency unconditionally at the top of the effect body before any early return. (Found in `ColourRow.svelte`'s Pickr sync effect — see `PROJECT-LOG.md`.)
 
 ---
 
@@ -183,6 +186,8 @@ border-radius: 8px;
 
 **Transitions:** `--transition`
 
+Note: `app.css`'s app-wide palette is light-themed (`--color-bg: #fafafa`). The platform's own marketing pages (landing) use a separate, deliberately dark set of tokens — `--color-brand-background`, `--color-brand-primary`, `--color-brand-secondary`, `--color-brand-text`, `--color-brand-subtext` — do not mix the two systems.
+
 ### BEM-style Class Naming
 Use BEM (Block Element Modifier) naming for component classes:
 
@@ -204,7 +209,7 @@ Use BEM (Block Element Modifier) naming for component classes:
 ### Scoped vs Global Styles
 - Component-specific styles go in the component's `<style>` block (Svelte scopes these automatically)
 - Only truly global styles (resets, typography, CSS variables) go in `app.css`
-- Never use `:global()` unless absolutely necessary
+- Never use `:global()` unless absolutely necessary — the one recurring legitimate case in this codebase is overriding a third-party library that portals its own markup outside the component's DOM (e.g. Pickr's popup, which renders on `<body>`)
 
 ---
 
@@ -220,11 +225,17 @@ Reusable server-only helpers live in `$lib/server/`. Use these instead of inlini
 | `resolveChair.ts` | Returns a chair id for a barber/shop: prefers the barber's assigned chair, falls back to any active shop chair. Returns `null` if none found. |
 | `getRole.ts` | Fetches the `user_roles` row for the current user — used in admin route guards. |
 | `getExpiringRecurrences.ts` | Returns one representative row per recurring blocked-slot series that expires within 30 days. Used by both the admin dashboard and blocked-slots load functions. |
+| `createManualBooking.ts` | Creates one staff-entered booking (Step 8.11). Single booking in/out, no shared state — controls notification purely via insert status + an optional follow-up UPDATE, reusing the `on-booking-created`/`on-booking-updated` webhooks unchanged rather than duplicating email logic. |
+| `getDayAgenda.ts` | Read-only agenda (existing bookings + blocked slots) for one barber's calendar day — used by the manual-entry date picker for context. Single-date primitive, deliberately reusable per-occurrence for a future recurring-booking flow. |
+| `postAuthRedirect.ts` | `postAuthRedirectPath(supabase, userId)` — returns `/admin/dashboard` if the user has a `user_roles` row, otherwise `/dashboard`. Used by `login` and `reset-password`'s default (no explicit `redirectTo`) post-auth redirect so owners never land on customer routes. |
+| `resolveCustomerIds.ts` | `resolveCustomerRows(admin, userId, email)` — returns every `customers` row belonging to a person across all shops (a customer can have one row per shop they've used), claiming any row only matched by email via `.is('user_id', null)`. Used by `/dashboard`, `/account`, and booking-detail ownership checks — never assume a person has at most one `customers` row. |
+
+`$lib/utils/london.ts` (not server-only, since it's pure date/time math) holds `londonOffset`/`londonDateTimeToIso`/`londonDayBounds` — the shared Europe/London offset-probing logic, previously duplicated across `admin/analytics/+page.server.ts`, `admin/bookings/+page.server.ts`, and manual booking entry.
 
 **Customer lookup — two distinct patterns, do not conflate:**
 
 - **Booking creation** (`resolveCustomer`): scoped by `shop_id` + `email`. A customer can exist at multiple shops with the same email — the shop scope is intentional.
-- **Auth-linked page loads** (dashboard, booking detail, account): query by `user_id` first via `locals.supabase`, then fall back to `email` via the admin client, patching `user_id` on the row for future lookups. No `shop_id` constraint — these are finding the logged-in user's own record.
+- **Auth-linked page loads** (dashboard, booking detail, account): use `resolveCustomerRows` — query by `user_id` first, then fall back to `email`, patching `user_id` on the row for future lookups. No `shop_id` constraint, and never assume a single row — see `resolveCustomerIds.ts` above.
 
 ### Client Usage
 Always use the correct client for the context:
@@ -257,6 +268,46 @@ const { data } = await supabase.from('bookings').select('*')
 ### Type Safety
 Use Supabase's generated types where available. When querying with `.select()`, type the response explicitly if the generated types aren't sufficient.
 
+### Supabase TypeScript Join Types — Critical Pattern
+
+**Background:** Without generated Supabase types, TypeScript infers all embedded join results as arrays (`T[]`), regardless of the actual FK direction. This causes a mismatch: TypeScript says array, runtime gives a single object (or `null`).
+
+**The FK direction rule:**
+- **Many-to-one** (FK is on the *querying* table, e.g. `bookings.customer_id → customers`): runtime returns a **single object or null**. TypeScript (wrongly) infers `T[]`.
+- **One-to-many** (FK is on the *related* table, e.g. `shops.id ← client_branding.shop_id`): runtime returns an **array**. TypeScript (correctly) infers `T[]`.
+
+**Correct fix for many-to-one joins — add a cast, keep `?.` accessor:**
+
+```typescript
+// TypeScript says customers is an array — but runtime gives a single object.
+// ✅ Correct: cast at the use site
+customerName: (b.customers as unknown as { first_name: string; last_name: string } | null)
+  ?.first_name ?? ''
+
+// Or define a local type and cast the whole row:
+type JoinedRow = {
+  id: string
+  customers: { first_name: string; last_name: string } | null
+  services: { name: string } | null
+}
+const rows = (data ?? []) as unknown as JoinedRow[]
+```
+
+**One-to-many joins (genuinely arrays) — use `[0]?.`:**
+```typescript
+// shops → client_branding and shops → shop_preferences are truly one-to-many
+const branding = data?.client_branding?.[0] ?? null
+const bookingWindow = shopRaw.shop_preferences?.[0]?.booking_window_days ?? 30
+```
+
+**NEVER do this to fix a TypeScript join error:**
+```typescript
+// ❌ Wrong — satisfies TypeScript but breaks runtime for many-to-one joins
+data.customers[0]?.first_name   // runtime: customers IS an object, not an array → undefined
+```
+
+The runtime breakdown only shows up visually (fields render as blank/undefined), not as a thrown error, making it easy to miss in testing.
+
 ---
 
 ## Routing Conventions
@@ -270,6 +321,7 @@ Use Supabase's generated types where available. When querying with `.select()`, 
 - Always use `redirect(303, ...)` for auth redirects in server load functions
 - Always use `error(403, ...)` for permission errors
 - Never do auth checks in `+page.svelte` — always in `+page.server.ts` or `+layout.server.ts`
+- All three Supabase Auth email flows (password reset, signup confirmation, invite) share one hardened route, `(public)/auth/confirm/+server.ts`, which calls `locals.supabase.auth.verifyOtp({ type, token_hash })` server-side and redirects to a `next` param on success, or a flow-specific `?expired=1` page on failure (`type=signup` → `/register?expired=1`, `type=recovery` → `/forgot-password?expired=1`, `type=invite` → `/login?expired=1`). This exists because Supabase's default PKCE `ConfirmationURL` link only works if the same browser that requested the flow also clicks the email link — `token_hash`-based `verifyOtp` is device-agnostic. Full incident history in `PROJECT-LOG.md`.
 
 ---
 
@@ -296,6 +348,8 @@ else { /* result.data contains the fail() payload */ }
 ```
 
 Without this header, successful actions return a 303 redirect which `fetch` follows silently and you lose the action data.
+
+**Gotcha: the `data` field on that JSON response is devalue-encoded, not plain JSON.** Confirmed via direct `curl` against a live dev server — `data` comes back as a devalue-encoded string (e.g. `"[{\"error\":1},\"Not authenticated\"]"`), not a plain object. Parsing it as JSON silently fails to extract anything useful. Decoding it properly means depending on the `devalue` npm package, which isn't a direct dependency of this app (only pulled in transitively by SvelteKit). For anything beyond a simple success/failure check, prefer converting the endpoint to a plain `GET`/`POST` `+server.ts` JSON endpoint instead of fighting this. (`joinWaitlist` in the booking flow has this latent bug today — its real error messages never reach the UI — flagged, not yet fixed.)
 
 ### Pre-submit validation with `use:enhance`
 
@@ -349,6 +403,7 @@ Read the refs inside callbacks (e.g. `setTimeout`, event handlers) — they'll b
 - Always wrap the handler body in `try/catch` and return a proper error response
 - Always return `new Response(JSON.stringify(...), { headers: { 'Content-Type': 'application/json' } })`
 - Shared utilities live in `supabase/functions/_shared/` and are imported with `../`
+- Error monitoring: `_shared/sentry.ts` (`npm:@sentry/deno@^8`, `defaultIntegrations: false` per Supabase's own guidance since the SDK doesn't instrument `Deno.serve`). Call `captureError(err, context)` in every outer catch — and, in functions with intentionally-swallowed inner catches (non-fatal by design, e.g. a failed waitlist notification), call it there too. Capturing doesn't change what's fatal, it only adds visibility to failures that were already being silently handled.
 
 ---
 
@@ -360,6 +415,8 @@ Read the refs inside callbacks (e.g. `setTimeout`, event handlers) — they'll b
 - Status enums: enforced with `check` constraints on the column
 - All tables have RLS enabled — never disable RLS
 - Migration files are numbered sequentially and grouped logically
+- A planning doc describing a column/table as if it exists does not guarantee a migration was ever written for it — check `supabase migration list --linked` before building against anything a doc describes.
+- Cron jobs in this project are `pg_cron` + `pg_net.http_post`, scheduled via a migration's raw SQL (`cron.schedule(...)`) — **not** `supabase/config.toml`'s `[functions.x] schedule` key, which is a real Supabase CLI feature but isn't wired to anything here. Adding a `config.toml` schedule entry for a new cron function will silently do nothing.
 
 ---
 
@@ -407,8 +464,8 @@ const d = new Date(`${endDate}T23:59:59`)
 const d = new Date(endDate + 'T23:59:59')
 ```
 
-### Don't mark shorthand action delegates as `async`
-When a form action just delegates to another async function, omit `async` — the wrapper itself has no `await` and triggers JS-0116:
+### Don't mark a function `async` if it has no top-level `await` (JS-0116)
+The most common shape is a shorthand action delegate — omit `async` when the wrapper itself has no `await`:
 
 ```typescript
 // ✅ Correct
@@ -418,8 +475,108 @@ createFoo: ({ request, locals }) => runCreateFoo(request, locals, false),
 createFoo: async ({ request, locals }) => runCreateFoo(request, locals, false),
 ```
 
+**Gotcha:** this also fires when the only `await`s are inside a *nested* function — the outer function still has none of its own. Found in `hooks.server.ts`'s `supabaseHandle`, which was `async` but its only `await` calls lived inside `event.locals.safeGetSession`, a separate async closure defined inside it:
+
+```typescript
+// ❌ Wrong — triggers JS-0116, even though the file clearly has awaits in it
+const supabaseHandle: Handle = async ({ event, resolve }) => {
+  event.locals.safeGetSession = async () => {
+    const { data } = await event.locals.supabase.auth.getSession() // await lives here...
+    return data
+  }
+  return resolve(event) // ...not here, so the outer function has none of its own
+}
+
+// ✅ Correct — resolve() already returns a Promise, so `return`ing it directly works fine without async/await
+const supabaseHandle: Handle = ({ event, resolve }) => {
+  event.locals.safeGetSession = async () => {
+    const { data } = await event.locals.supabase.auth.getSession()
+    return data
+  }
+  return resolve(event)
+}
+```
+
+### Use named imports, not `import * as X` (JS-C1003)
+Import the specific functions/values actually used instead of a namespace import — applies in Edge Functions too, not just app code:
+
+```typescript
+// ✅ Correct
+import { init, captureException, flush } from "npm:@sentry/deno@^8";
+init({ dsn, ... });
+
+// ❌ Wrong — triggers JS-C1003
+import * as Sentry from "npm:@sentry/deno@^8";
+Sentry.init({ dsn, ... });
+```
+
+**Gotcha:** watch for naming collisions when a local helper wants the same name as an import — alias the import rather than the local one, since the local name is usually more meaningful in context. `_shared/sentry.ts`'s own local `init()` wrapper collided with the SDK's own `init` export; fixed by aliasing the import (`import { init as sentryInit, ... }`) and keeping the local wrapper named `init`.
+
 ### Keep cyclomatic complexity low (JS-R1005)
 Functions with many branches (> ~15 decision points) are flagged as very-high risk. When an action handler grows complex, split it: one function for auth + validation + lookup, separate helpers for each logical path (e.g. `applySingleUpdate` / `applyFutureUpdate`). The dispatcher stays simple; each helper handles one case.
+
+### No explicit `any` (JS-0323)
+Define a proper `interface`/`type` instead of annotating with `any` — this applies in Edge Functions too, not just app code:
+
+```typescript
+// ✅ Correct
+interface BookingWebhookRecord {
+  id: string
+  status: string
+  customer_id: string
+}
+function handle(booking: BookingWebhookRecord) { ... }
+
+// ❌ Wrong — triggers JS-0323
+function handle(booking: any) { ... }
+```
+
+**Gotcha:** `// deno-lint-ignore no-explicit-any` does **not** suppress this. The automated PR checker is a separate linter (DeepSource) from Deno's own — a deno-lint pragma has no effect on it. Found in `on-booking-updated/index.ts`, which had six `any` usages each wrapped in a `deno-lint-ignore` comment that did nothing to stop the PR checker flagging them; fixed by replacing them with real interfaces (`BookingWebhookRecord`, `FullBooking`, `LoyaltyTier`) and a bare `SupabaseClient` (no `<any, any, any>` generic args).
+
+### No non-null assertions (JS-0339)
+Never use `x!` to silence a "possibly null/undefined" error — narrow with a real guard instead. An `expect(x).toBeTruthy()` in a test does **not** narrow the type for TypeScript's purposes; the very next line still sees the original nullable type:
+
+```typescript
+// ✅ Correct — the guard clause narrows the type for every line after it
+const bookingId = new URL(page.url()).searchParams.get('id')
+if (!bookingId) throw new Error('No booking id in confirmation URL')
+await waitForNotification(admin, bookingId, 'confirmation') // bookingId: string
+
+// ❌ Wrong — triggers JS-0339, and expect() doesn't narrow the type anyway
+const bookingId = new URL(page.url()).searchParams.get('id')
+expect(bookingId).toBeTruthy()
+await waitForNotification(admin, bookingId!, 'confirmation')
+```
+
+This shows up constantly in Playwright specs narrowing a Supabase `.single()`/`.maybeSingle()` result or a `URLSearchParams` lookup — `if (!row) throw new Error(...)` immediately after the query is the standard shape used throughout `app/e2e/`.
+
+### Remove variables that are assigned but never read (JS-0356)
+If a value is only needed to build something else (e.g. an insert payload) and never read again afterward, don't keep it around "just in case" — delete the variable declaration and the assignment:
+
+```typescript
+// ✅ Correct
+const { data: shop } = await admin.from('shops').insert({ ... }).select('id').single()
+await admin.from('user_roles').insert({ shop_id: shop.id, ... })
+
+// ❌ Wrong — triggers JS-0356 if shopId is never read after this
+let shopId: string | undefined
+const { data: shop } = await admin.from('shops').insert({ ... }).select('id').single()
+shopId = shop.id
+await admin.from('user_roles').insert({ shop_id: shop.id, ... })
+```
+
+Don't confuse this with a variable that genuinely is read later (e.g. in a `finally` cleanup block) — those are fine and common in this project's teardown code.
+
+### Use `Boolean(x)`, not `!!x` (JS-0066)
+```typescript
+// ✅ Correct
+forbidOnly: Boolean(process.env.CI),
+
+// ❌ Wrong — triggers JS-0066
+forbidOnly: !!process.env.CI,
+```
+
+**Gotcha — none of these three rules are caught by `npm run check` locally.** `tsconfig.json` extends SvelteKit's generated config, which only covers `src/**` — `app/e2e/**` isn't type-checked by `svelte-check`/`tsc` at all. The automated PR checker (DeepSource) scans the whole repo including `e2e/`, so a Playwright spec can pass `npm run check` clean and still fail the PR check on exactly these rules. Worth a deliberate second look at non-null assertions, unused variables, and `!!` when writing or reviewing e2e test code specifically, since local tooling won't flag them.
 
 ---
 
@@ -438,9 +595,18 @@ Functions with many branches (> ~15 decision points) are flagged as very-high ri
 - ❌ Do not destructure `data` from `$props()` in page components — reference `data.x` directly so same-route navigations re-render correctly
 - ❌ Do not call bare `redirect()` — always `return redirect(...)` (JS-0045)
 - ❌ Do not use `+` for string interpolation — always use template literals (JS-0246)
-- ❌ Do not mark shorthand action delegates `async` if the wrapper has no `await` (JS-0116)
-- ❌ Do not change `?.` accessors to `[0]?.` on Supabase join fields to fix TypeScript errors — this breaks many-to-one joins at runtime. Add `as unknown as T | null` casts instead (see "Supabase TypeScript Join Types" section)
+- ❌ Do not mark a function `async` if it has no top-level `await` of its own — including when the only `await`s are inside a nested closure (JS-0116)
+- ❌ Do not use `import * as X` — import the specific named exports actually used (JS-C1003)
+- ❌ Do not use `any` type annotations — define a proper interface/type instead. A `deno-lint-ignore no-explicit-any` comment does not suppress this in the PR checker (JS-0323)
+- ❌ Do not use non-null assertions (`x!`) — use a real guard clause instead (`if (!x) throw new Error(...)`), which actually narrows the type too, unlike `expect(x).toBeTruthy()` (JS-0339)
+- ❌ Do not leave a variable assigned but never read afterward — delete it if nothing downstream ever uses it (JS-0356)
+- ❌ Do not use `!!x` — use `Boolean(x)` (JS-0066)
+- ❌ Do not assume `npm run check` covers `app/e2e/` — it doesn't (`tsconfig.json` only covers `src/**`), so non-null assertions, unused variables, and `!!` in Playwright specs pass local typechecking clean but still fail the DeepSource PR check
+- ❌ Do not change `?.` accessors to `[0]?.` on Supabase join fields to fix TypeScript errors — this breaks many-to-one joins at runtime. Add `as unknown as T | null` casts instead (see "Supabase TypeScript Join Types" above)
 - ❌ Do not use `email_enabled` as a column name on `customer_notification_preferences` — the correct columns are `email_confirmations` and `email_reminders`
+- ❌ Do not assume a customer has at most one `customers` row across the platform — a person can have one row per shop they've used (same `user_id`, different `shop_id`). Use `resolveCustomerRows` (see Shared Server Utilities above) for any auth-linked customer-area page load
+- ❌ Do not add a `[functions.x] schedule` entry to `supabase/config.toml` expecting it to schedule a cron job — this project's cron jobs are all `pg_cron` migrations; the config.toml key isn't wired to anything here
+- ❌ Do not assume an edge function's deployed behaviour matches its current source — there is no CI redeploy step. Check `npx supabase functions list` (`updated_at`) against `git log -1 -- supabase/functions/<name>/index.ts` (and anything it imports from `_shared/`/`_templates/`) if behaviour looks stale, and always redeploy after any commit touching a function's own code or its shared imports
 
 ---
 
@@ -453,117 +619,29 @@ This project is hosted on **Netlify** — not Vercel. Apply this everywhere host
 - Environment variables are set in the Netlify dashboard (or `netlify.toml` for non-secret values)
 - Netlify serves SvelteKit SSR via Netlify Functions (Node) — no edge runtime unless explicitly opted in
 - Do not generate or reference any Vercel config (`vercel.json`, `VERCEL_*` env vars, Vercel-specific APIs)
+- **Supabase deploys are entirely manual — there is no CI.** No `.github/` directory exists in this repo. Netlify auto-deploys the frontend on every push, but `supabase functions deploy <name>` and `supabase db push` are both separate manual steps after any change to `supabase/functions/` or `supabase/migrations/`. Treat "did I redeploy / push?" as part of closing out any such change, not an optional follow-up. Full incident history (multiple real production staleness bugs from skipping this) in `PROJECT-LOG.md`.
 
 ---
 
-## Current Build Status
+## Quick Reference
 
-Steps completed through build checklist:
-
-- [x] 1–5 — Foundation, booking flow, admin core, customer portal
-- [x] 6.1 Service CRUD
-- [x] 6.2 Availability rules (per barber, per day of week, split shifts)
-- [x] 6.3 Blocked slots UI (one-off full day, custom range, recurring breaks, expiry alerts, auto-extend cron)
-- [x] 6.4 Shop settings — UI complete (booking preferences form, branding section with contrast checker)
-- [x] 7.1 Resend account configured; shared `sendEmail` helper at `supabase/functions/_shared/sendEmail.ts`
-- [x] 7.2 All 7 email templates built in `supabase/functions/_templates/`
-- [x] 7.3 Templates wired to `on-booking-created` and `on-booking-updated` edge functions
-- [x] 7.4 24hr reminder cron (`send-reminders`) with deduplication via `notification_log`
-- [x] 7.5 Notification log recording; admin booking detail page shows notification history panel
-- [x] 8.1 Reviews display (public page + admin visibility toggle)
-- [x] 8.2 Loyalty points tracking — earn on `booking_completed`, admin manual adjust, reward tiers (CRUD in settings), redemption on admin booking detail + customer detail pages, customer dashboard points card with log; amber/green/red colour distinction in log. Refund policy: manual admin-triggered refund on cancellation, automatic refund on rejection (see "Loyalty Points Refund Policy" below)
-- [x] 8.3 Discount codes (CRUD + validation at booking)
-- [x] 8.4 Analytics dashboard — `/admin/analytics`. Range selector (last 7/30/90 days, all time, custom date range). 10 stat cards (+ 2 loyalty when enabled). 5 Chart.js charts: bookings over time (line), revenue over time (line), popular services (horizontal bar), booking breakdown (ring), customer retention (ring). Chart components extracted to `$lib/components/charts/` (LineChart, BarChart, RingChart). Nav link added.
-- [x] 8.5 Weekly calendar view — `/admin/calendar`. Week-at-a-glance grid with prev/next navigation. Bookings positioned by start time using `px/min` scaling; colour-coded by status. Configurable column count (1/3/5/7 days). Shows `earliestStart`/`latestEnd` from availability rules.
-- [x] 8.6 CSV export of bookings — GET `/admin/bookings/export`. Accepts `status`, `from`, `to` query params matching current bookings filter state. 18-column CSV with London-timezone date formatting and proper cell escaping. Export CSV button sits at the right end of the bookings page filter bar.
-- [x] 8.7 Waitlist feature end-to-end — admin settings toggle + mode, customer join flow on the booking page, customer dashboard view (with "Book now" button), `notifyWaitlist` shared helper wired into `on-booking-updated` on cancel/reject, full `notified`↔`booked` status lifecycle, admin management page (`/admin/waitlist`), and the `expire-waitlist` daily cron. Also fixed a real, separate bug in `get-available-slots`' slot-finding algorithm found while testing this. See "Waitlist (Step 8.7)" below for full details, including the deployment, algorithm, and data gotchas hit along the way.
-- [x] 8.8 Mobile-optimised colour picker for branding settings — native `<input type="color">` replaced with Pickr (nano theme) in `ColourRow.svelte`. See "Colour Picker (Pickr)" below.
-- [x] 8.9 Loyalty tier–reached email notification & admin notification channel settings panel — `loyaltyTierReached.ts` template, `/admin/settings` "Notifications" section (with SMS/WhatsApp `ComingSoon` placeholders and a status pill on the Loyalty Points panel), and the actual `on-booking-updated` tier-crossing check. Also fixed two bugs found along the way: `reviewInvite`'s dead `/review/{id}` link, and the never-wired `notification_log.brevo_message_id` (renamed to `resend_message_id` and now populated). See "Loyalty Tier–Reached Notification (Step 8.9)" and "Resend Message ID Tracking" below.
-- [ ] 9+ — Multi-barber expansion
-- [ ] 10+ — Payments (Stripe)
-
-Section 8 is complete (8.1–8.9). Next up: 9+ (multi-barber expansion), plus a deferred admin "manual add to waitlist" enhancement raised but not scheduled.
-
----
-
-## Key Implementation Details
-
-### Availability Rules
-
-- `availability_rules` supports split shifts via `shift_number` column (1 or 2)
-- Unique constraint is on `(barber_id, day_of_week, shift_number)`
-- `get-available-slots` Edge Function generates one slot block per shift row and merges them
-- Schedule page uses debounced auto-save (700ms) for time inputs with per-row spinner and saved/error feedback
-- Day on/off toggle warns admin if upcoming bookings exist on that day before proceeding
-
-### Date Picker — Mobile UX (Public Booking Flow)
-
-`$lib/components/booking/DatePicker.svelte`:
-
-- Desktop: pages through the booking window 7 days at a time via prev/next arrows (`stripDates`, `windowStart` state)
-- Mobile (≤640px, detected via `matchMedia` in an `$effect`, not CSS alone): arrows are hidden and the strip instead renders every date in the booking window (`allDates`, bounded by `booking_window_days`) as one continuously swipeable row — no paging, just scroll
-- Card width and edge padding are computed in JS from the container's measured `clientWidth` (via `ResizeObserver`), not CSS percentages, and exposed as `--mobile-card-w` / `--mobile-peek` custom properties — sized so exactly 4 full date cards are visible with a ~0.25-card-width peek of the next/previous date at each edge
-- Deliberately **no** `scroll-snap-type`/`scroll-snap-align` on mobile: snap forces the first card flush against the container edge on load (nothing precedes day one to peek at), which also swallows the trailing peek's padding and roughly doubles it. Free scroll keeps the peek ratio correct at rest, both at the start and end of the list
-- The existing `IntersectionObserver`-based lazy availability fetch (`use:observe`) works unchanged inside the scrollable strip — intersection correctly accounts for clipping by scroll ancestors even with a `null` root, so off-screen dates don't fetch until scrolled into view
+Compact, current-state facts worth having on hand every session. Full backstory for anything below is in `PROJECT-LOG.md`.
 
 ### Shop Settings Schema
-
 - `auto_accept`, `booking_window_days`, `buffer_minutes` are on `shop_preferences`, NOT `shops` — always join or query that table
 - `logo_url` and brand colour are on `client_branding` (as `color_primary`), NOT `shops`
 - `shop_preferences` and `shop_display_settings` are 1:1 with shops; a trigger (`trigger_create_shop_defaults`) auto-creates both rows on every new shop INSERT
-- `deposit_amount_pence` (nullable integer, pence) is now a column on `services`
+- `deposit_amount_pence` (nullable integer, pence) is a column on `services`
 - When querying `buffer_minutes` in edge functions, embed via `shop:shops(timezone, shop_preferences(buffer_minutes))` and access as `barber?.shop?.shop_preferences?.buffer_minutes`
 - When querying brand colour for the admin dashboard, query `client_branding.color_primary` directly — not `shops.brand_colour`
-- `getShopPreferences` pattern: use a direct `.from('shop_preferences').select(...).eq('shop_id', shopId).single()` in server load functions
 
 ### client_branding Columns
-
-`client_branding` has four colour columns — all stored as full hex strings with `#` prefix, constrained to `^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$`:
-
-| Column | Purpose |
-|---|---|
-| `color_primary` | Main brand colour (buttons, nav, booking screen) |
-| `color_secondary` | Accent / secondary button colour |
-| `color_on_primary` | Text/icon colour rendered on top of `color_primary` |
-| `color_on_secondary` | Text/icon colour rendered on top of `color_secondary` |
-
-The `create_shop_defaults()` trigger seeds all four columns. The admin settings page validates and normalises 3-digit shorthand (e.g. `#fff` → `#ffffff`) before writing.
-
-### Shop Settings UI
-
-- Lives at a single `/admin/settings` page (not sub-routes), with three sections: Booking Preferences, Display Settings (all coming-soon), and Branding
-- Server actions: `?/updatePreferences` (validates `booking_window_days` 1–365 and `buffer_minutes` 0–120) and `?/updateBranding` (validates all four hex colours, normalises 3→6 digit)
-- Success redirects to `?saved=1`; page detects the param, sets `showToast`, calls `goto(..., { replaceState: true })` to strip it, and auto-dismisses after 5 s — this is the standard toast pattern for form actions across the admin
-- `ColourRow.svelte` (`$lib/components/admin/`) — reusable colour row: colour picker + `#` + hex text input, bidirectionally synced via `$bindable` props (`pickerValue` and `hexValue`)
-- `ComingSoon.svelte` (`$lib/components/ui/`) — small pill badge for unbuilt features; renders inline in labels
-- CSS custom property override for preview: wrap `<Button>` in `<div style="--color-primary: {picker}; ...">` — the custom property cascades through Svelte's scoped styles so Button picks it up without needing a `style` prop
+Four colour columns, all full hex strings with `#` prefix, constrained to `^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$`: `color_primary` (main brand colour), `color_secondary` (accent), `color_on_primary` (text/icon on `color_primary`), `color_on_secondary` (text/icon on `color_secondary`). `create_shop_defaults()` seeds all four. The admin settings page validates and normalises 3-digit shorthand before writing.
 
 ### WCAG Contrast Utility
+`$lib/utils/contrast.ts` — `hexToLinearRgb`, `getLuminance`, `getContrastRatio`, `getContrastRating` (returns `{ level: 'fail' | 'aa-large' | 'aa', label, detail, pass }`, `pass` true only at ≥ 4.5:1). Thresholds: < 3 = fail, 3–4.49 = aa-large, ≥ 4.5 = aa. Used in branding settings for live ratio/badge and a soft save-warning (with bypass) when either colour pair fails.
 
-`$lib/utils/contrast.ts` — four exports:
-
-- `hexToLinearRgb(hex)` — strips `#`, expands 3-digit shorthand, returns `[r, g, b]` linearised sRGB
-- `getLuminance([r, g, b])` — WCAG 2.1 relative luminance
-- `getContrastRatio(hex1, hex2)` — `(lighter + 0.05) / (darker + 0.05)`, always ≥ 1
-- `getContrastRating(ratio)` — returns `ContrastRating`: `{ level: 'fail' | 'aa-large' | 'aa', label, detail, pass }`. `pass` is `true` only at ≥ 4.5:1 (AA for normal text). Thresholds: < 3 = fail, 3–4.49 = aa-large (large text only), ≥ 4.5 = aa
-
-Used in the branding settings section to show live ratio, badge, and detail text, and to gate save with a soft warning when either colour pair fails.
-
-### Blocked Slots
-
-- `blocked_slots` supports one-off (full day and custom range) and recurring breaks (daily, weekly, fortnightly, monthly)
-- Recurring series share a `recurrence_id` uuid across all generated rows
-- `generated_until` is stored on the first row of each series only (lowest `start_at`), pointing to the date of the last generated occurrence
-- Rows are generated up to 18 months ahead or `recurrence_end_date` (whichever comes first)
-- Expiry alerts surface on the admin dashboard and blocked-slots page when a series expires within 30 days
-- Auto-extend cron (`extend-recurring-blocks`) runs daily at 3am UTC and tops up series expiring within 14 days as a fallback
-- Edit and delete on recurring series ask: this occurrence only, or this and all future
-- Creating or editing blocks that overlap upcoming bookings triggers a warning with a count before confirming
-- `getExpiringRecurrences.ts` is a shared server helper (`$lib/server/`) used by both the dashboard and blocked-slots load functions
-
-### Notification System (Resend / Step 7)
-
-**Email templates** — 8 files in `supabase/functions/_templates/`, each exporting `getSubject()` and a named HTML function:
+### Notification System (Resend)
 
 | Template | Trigger |
 |---|---|
@@ -574,239 +652,96 @@ Used in the branding settings section to show live ratio, badge, and detail text
 | `bookingReminder` | Daily cron, 24hr before appointment |
 | `reviewInvite` | Status → `completed` |
 | `waitlistNotification` | Waitlist promotion |
-| `loyaltyTierReached` | Points balance crosses an active tier threshold on `booking_completed` (Step 8.9) |
+| `loyaltyTierReached` | Points balance crosses an active tier threshold on `booking_completed` |
 
-All templates use dark-themed inline HTML with brand colour params. No Tailwind, no external CSS.
+All templates live in `supabase/functions/_templates/`, dark-themed inline HTML, brand colour params, no Tailwind, no external CSS.
 
-**Edge function pattern** (all notification-sending functions follow this):
-1. Check `customer_notification_preferences` — bail if pref is `false`
-2. Fetch `client_branding` for brand colours
-3. Format date/time using `Intl.DateTimeFormat` with shop timezone
-4. Call `sendEmail(...)` from `_shared/sendEmail.ts`
-5. Insert a row into `notification_log`
+**Edge function pattern** (all notification-sending functions): check `customer_notification_preferences` (bail if opted out) → fetch `client_branding` → format date/time via `Intl.DateTimeFormat` with shop timezone → `sendEmail(...)` → insert a `notification_log` row.
 
-**`customer_notification_preferences` columns:**
-- `email_confirmations` — controls confirmation/accepted/rejected/cancelled/review emails
-- `email_reminders` — controls the 24hr reminder only
-- **NOT** `email_enabled` — that column does not exist
+**`customer_notification_preferences` columns:** `email_confirmations` (confirmation/accepted/rejected/cancelled/review), `email_reminders` (24hr reminder only). **NOT** `email_enabled` — that column does not exist.
 
-**`notification_log` schema:** `id`, `booking_id` (nullable as of Step 8.7 — see below), `customer_id` (added Step 8.7), `type`, `channel`, `status`, `sent_at`, `resend_message_id` (renamed from the legacy `brevo_message_id` — see "Resend Message ID Tracking" below). Type constraint values: `'confirmation' | 'reminder' | 'accepted' | 'rejected' | 'cancelled' | 'waitlist' | 'review_invite' | 'loyalty_tier_reached'` — these are short names, **not** the camelCase template file names. `type = 'waitlist'` is logged against `customer_id` with `booking_id` left null, since a waitlist notification email goes out before any booking exists.
+**`notification_log` schema:** `id`, `booking_id` (nullable — waitlist notifications have no booking yet), `customer_id`, `type`, `channel`, `status`, `sent_at`, `resend_message_id`. `type` values: `'confirmation' | 'reminder' | 'accepted' | 'rejected' | 'cancelled' | 'waitlist' | 'review_invite' | 'loyalty_tier_reached'` — short names, not the camelCase template file names.
 
-**`send-reminders` cron:** Runs daily at 7am UTC. Queries bookings starting between 23–25hr from now. Deduplicates by checking `notification_log` for an existing `type = 'bookingReminder'` row for that booking. Respects `email_reminders` preference.
+**`send-reminders` cron:** daily at 7am UTC (documented) / actually 8am UTC in the live `pg_cron` schedule — see `PROJECT-LOG.md`'s Staging Environment entry. Queries bookings starting 23–25hr out, dedupes via `notification_log`, respects `email_reminders`.
 
-**Admin booking detail:** Shows a "Notification history" panel listing all `notification_log` rows for the booking — type, channel, timestamp, status badge. Sits alongside the "Other bookings" panel on desktop; stacks on mobile.
-
-**Resend Message ID Tracking:** `notification_log.brevo_message_id` was a legacy column from before the Resend migration and had always been null — nothing ever wrote to it. Migration `20260727000002_notification_log_resend_message_id.sql` renamed it to `resend_message_id`. `sendEmail()` (`_shared/sendEmail.ts`) now returns `{ id: string }` from Resend's API response, and every call site that logs to `notification_log` (`on-booking-created`, `on-booking-updated`'s four handlers, `_shared/notifyWaitlist.ts`, `send-reminders`) captures that id and passes it through as `resend_message_id`. Owner-alert emails (new booking request, customer cancellation) are still not logged to `notification_log` at all, so they have no message id to capture — unchanged from before.
+Owner-alert emails (new booking request, customer cancellation) are plain HTML strings inlined in the edge function, not template files, and are never logged to `notification_log`.
 
 ### Loyalty Points Refund Policy
+Bookings track redemption via `loyalty_points_redeemed`/`loyalty_points_refunded`. Two distinct paths in `(admin)/admin/bookings/[id]/+page.server.ts`:
+- **Cancellation → manual.** Admin booking detail shows a warning banner + "Refund N points" button whenever cancelled with redeemed, unrefunded points. Cancellation can be customer- or shop-initiated, so the admin decides.
+- **Rejection → automatic.** `setBookingStatus` auto-refunds on a successful transition to `rejected` (wrapped in try/catch — a refund failure never blocks the rejection). Rejection is entirely the shop's call, made before any appointment happened, so there's no ambiguity.
+- Redemption itself is admin-only (face-to-face reward claim at the chair), never customer self-service.
 
-Bookings track redemption via `loyalty_points_redeemed` and `loyalty_points_refunded` (added in `20260520000000_booking_loyalty_redemption.sql`). Two distinct paths, both in `src/routes/(admin)/admin/bookings/[id]/+page.server.ts`:
+### Analytics Dashboard
+Route: `/admin/analytics`. Range resolved via `resolveRange()` (`{ rangeStart, rangeEnd, activeRange }`, falls back to last-30 on invalid custom params). London-timezone helpers live alongside it. JS-side aggregation only, no SQL RPCs — `Map`-based grouping, get-then-set pattern (non-null assertion is banned, JS-0339).
 
-- **Cancellation → manual.** The admin booking detail page shows an amber warning banner ("This booking was cancelled after a loyalty reward was redeemed…") plus a "Refund N points to customer" button whenever `status === 'cancelled'`, `loyalty_points_redeemed > 0`, and not already refunded. The `?/refundLoyaltyPoints` action re-validates all three conditions server-side before logging the refund. Once refunded, the banner and button are replaced by a single green confirmation line. Manual because cancellation can be customer- or shop-initiated and sometimes follows a conversation about responsibility — the admin should decide.
-- **Rejection → automatic.** `setBookingStatus` (shared by accept/reject/complete/noshow) now fetches the loyalty redemption fields alongside `status`, and after a successful transition to `rejected` calls `refundLoyaltyPointsOnRejection`, which mirrors the manual refund's insert/update logic (`loyalty_points_log` entry with `reason: 'manual_adjustment'`, note `'Points refunded — booking rejected by shop'`; balance bump; `loyalty_points_refunded = true`). Wrapped in try/catch — a refund failure is logged to console but never fails the rejection response. Automatic because rejection is entirely the shop's call, made before any appointment happened — there's no ambiguity about whether a refund is owed.
-- The `on-booking-updated` edge function's `rejected` case only sends the notification email — it has no loyalty logic, so there's no double-refund risk between the edge function and the server action.
+Chart components in `$lib/components/charts/` (`LineChart`, `BarChart`, `RingChart`) — Chart.js is dynamically imported inside `afterNavigate` (never at top level, to avoid SSR errors); `resolveColor()` resolves `var(--css-prop)` strings via `getComputedStyle` at chart-init time; `chart?.destroy()` always called before re-init.
 
-### Supabase TypeScript Join Types — Critical Pattern
+### CSV Export
+`GET /admin/bookings/export` — owner-only (403 otherwise). Accepts `status`/`from`/`to` query params. 18 columns, London-timezone datetimes, `£X.XX` prices, standard CSV escaping (`,`/`"`/newlines quoted, interior `"` doubled). `Content-Disposition: attachment; filename="bookings-YYYY-MM-DD.csv"`.
 
-**Background:** Without generated Supabase types, TypeScript infers all embedded join results as arrays (`T[]`), regardless of the actual FK direction. This causes a mismatch: TypeScript says array, runtime gives a single object (or `null`).
+### Waitlist
+`shop_preferences.waitlist_enabled` + `waitlist_mode` (`'fifo' | 'broadcast'`). `waitlist_entries`: `shop_id`, `customer_id`, `service_id`, `requested_date`, `position`, `status` (`'waiting' | 'notified' | 'booked' | 'expired' | 'closed'`), `notified_at`, `expires_at`. Uniqueness is a **partial** index scoped to `WHERE status IN ('waiting', 'notified')` — not table-wide, so a customer can rejoin after leaving/expiring.
 
-**The FK direction rule:**
-- **Many-to-one** (FK is on the *querying* table, e.g. `bookings.customer_id → customers`): runtime returns a **single object or null**. TypeScript (wrongly) infers `T[]`.
-- **One-to-many** (FK is on the *related* table, e.g. `shops.id ← client_branding.shop_id`): runtime returns an **array**. TypeScript (correctly) infers `T[]`.
+Full lifecycle: `waiting` → `notified` (`_shared/notifyWaitlist.ts`, called from `on-booking-updated` on cancel/reject, cross-service matching, re-confirms live availability before notifying) → `booked` (booking confirmation, or `on-booking-updated`'s `accepted` case) → stays `booked`, or reverts to `notified` if the shop then rejects. `expire-waitlist` (daily cron `0 8 * * *`) expires overdue `notified` entries, advances the FIFO queue behind them, and expires anything left for a past date.
 
-**Correct fix for many-to-one joins — add a cast, keep `?.` accessor:**
+Admin management: `/admin/waitlist` — Upcoming/Past tabs, grouped by date then service, date-range filter beyond 3 visible dates, close action. Customer dashboard: "Waitlist" card, "Book now" button when `notified` (links to `/book/{slug}?date=&service=` from that entry's own row — nothing hardcoded).
 
-```typescript
-// TypeScript says customers is an array — but runtime gives a single object.
-// ✅ Correct: cast at the use site
-customerName: (b.customers as unknown as { first_name: string; last_name: string } | null)
-  ?.first_name ?? ''
+### Auth Flows
+Password reset, signup confirmation, and invite all share `(public)/auth/confirm/+server.ts` — see "Routing Conventions" above. Post-login/reset default redirect is role-aware via `postAuthRedirectPath` (owners → `/admin/dashboard`, everyone else → `/dashboard`) — an explicit `redirectTo` query param always overrides this.
 
-// Or define a local type and cast the whole row:
-type JoinedRow = {
-  id: string
-  customers: { first_name: string; last_name: string } | null
-  services: { name: string } | null
-}
-const rows = (data ?? []) as unknown as JoinedRow[]
-```
+### Cancellation Policy
+`shop_preferences.cancellation_policy_enabled` + `cancellation_charge_hours` (tier 1 — self-cancel still works, shows a confirm-before-cancel warning) + `cancellation_block_hours` (tier 2 — `0` means no hard-block tier; when set, self-service cancellation is disabled entirely within this window) + `cancellation_policy_wording` (free text, capped at 600 chars both server-side in `updateCancellationPolicy` and via the textarea's `maxlength`, with a live character counter — no structured charge %, since there's no payment integration, so the app can only enforce timing, never actually charge anyone). The two hour thresholds and the wording field are **never** given the native `disabled` attribute in the admin settings panel (only visually muted) specifically so toggling the policy off and saving doesn't silently reset previously-configured values — see `CancellationPolicy.svelte`.
 
-**One-to-many joins (genuinely arrays) — use `[0]?.`:**
-```typescript
-// shops → client_branding and shops → shop_preferences are truly one-to-many
-const branding = data?.client_branding?.[0] ?? null
-const bookingWindow = shopRaw.shop_preferences?.[0]?.booking_window_days ?? 30
-```
+Enforcement lives in `(customer)/booking/[id]/+page.server.ts`'s shared `getCancellationStatus()` helper, called independently by both `load` (to drive the UI) and the `cancel` action (the actual block — never trust what `load` computed, it's a separate request). A charge-window cancellation writes a more specific `cancellation_reason` than the plain default, reusing the existing field (no new column) so the shop owner has a way to know which cancellations to actually chase up for a charge. Admin-initiated cancellation (`/admin/bookings/[id]`) is exempt — these restrictions are about the customer's own self-service action only. Public booking flow shows the wording on `BookingSummary.svelte` before the customer confirms.
 
-**NEVER do this to fix a TypeScript join error:**
-```typescript
-// ❌ Wrong — satisfies TypeScript but breaks runtime for many-to-one joins
-data.customers[0]?.first_name   // runtime: customers IS an object, not an array → undefined
-```
+### Domain & Email Infrastructure
+Production domain `jottem.co.uk` (Netlify DNS). Transactional email sends from a dedicated subdomain, `mail.jottem.co.uk` (not the apex — isolates sending reputation), via Resend, `sendEmail.ts`'s `from: "Jottem <bookings@mail.jottem.co.uk>"`, `reply_to: "info@jottem.co.uk"`. DMARC reporting (`rua=mailto:info@jottem.co.uk`) lives at `_dmarc.mail.jottem.co.uk` (subdomain-specific, takes precedence over the org-root `_dmarc.jottem.co.uk` per RFC 7489). `PUBLIC_APP_URL`/`SITE_URL` Supabase secrets are set to `https://jottem.co.uk` — always prefer these over any hardcoded fallback literal in code. Auth emails (reset/confirm/invite) go through Supabase's custom SMTP config (wired to the same Resend domain), a completely separate system from the edge-function `sendEmail.ts` pipeline.
 
-The runtime breakdown only shows up visually (fields render as blank/undefined), not as a thrown error, making it easy to miss in testing.
+### Bot Protection (Cloudflare Turnstile) — wired up, verified working
+`platform_feature_flags` (`key`/`enabled`/`description`, migration `20260829000003_platform_feature_flags.sql`, applied to both staging and prod) is a genuine platform-wide table, not per-shop like `shop_preferences` — it's an ops-level kill switch (e.g. disable Turnstile if Cloudflare itself is degraded, with no redeploy needed), not a shop-owner setting. `$lib/server/featureFlags.ts`'s `isFeatureEnabled(key)` fails open (returns `true`) if the lookup errors. Wired into login, register, and the booking-confirm step via `$lib/server/verifyTurnstile.ts` and `$lib/components/ui/Turnstile.svelte`; the flag gates both server verification and client-side widget rendering (fetched once in `(public)/+layout.server.ts`), not just one or the other — see PROJECT-LOG.md for why. **Never add `localhost` to the real Turnstile widget's domain allowlist in the Cloudflare dashboard** — the site key is effectively public (ships in page HTML), so doing so would let anyone holding it solve the challenge on their own machine and pass verification against the real secret key. Local dev and `jottem-staging` both use Cloudflare's fixed always-pass test keypair instead — site key `1x00000000000000000000AA` (24 chars), secret key `1x0000000000000000000000000000000AA` (**35 chars** — easy to mistype short by a few zeros, which silently fails every `siteverify` call with `invalid-input-secret`; see PROJECT-LOG.md's "Cloudflare Turnstile Bot Protection" entry for the real incident this caused). Real, non-test prod keys were added to Netlify 2026-09-10; `feature/cloudeflare` is ready to merge.
 
-### Analytics Dashboard (Step 8.4)
+**Gotcha: an e2e spec that submits a form action via raw `request.post()` (bypassing the browser widget) never sends a token, and `verifyTurnstile()` fails closed on a missing one.** Hit this in `autoAcceptVsManual.spec.ts`/`discountCodes.spec.ts`/`doubleBookingRace.spec.ts` once Turnstile was wired into the booking-confirm action — all three started failing with `"Verification failed. Please try again."`. Fixed with a test-only bypass token in `verifyTurnstile.ts`, gated so it only activates when the configured secret is literally Cloudflare's published test secret (`1x0000000000000000000000000000000AA`) — structurally impossible in production, where the real secret is configured. Any new e2e spec that posts a form action containing Turnstile directly (not through the real widget) needs to add `'cf-turnstile-response': 'playwright-test-bypass'` to its form payload.
 
-- Route: `/admin/analytics` — server load uses `parent()` to get `role.shop_id`; no separate auth check needed
-- Date range resolved in `resolveRange()` — returns `{ rangeStart, rangeEnd, activeRange }`. Falls back to last-30 when custom params are invalid
-- London-timezone helpers: `todayInLondon()` (en-CA format), `londonOffset(dateStr)` (probes `shortOffset` part), `londonDateBound(dateStr, endOfDay)`, `shiftLondonDate(dateStr, days)`
-- Four parallel queries via `Promise.all`: bookings (with service/customer joins), prior-period bookings (for retention), shop_preferences (loyalty_enabled flag), loyalty_points_log (conditional)
-- JS-side aggregation only — no SQL RPCs. `Map`-based grouping for service popularity and daily buckets. Non-null assertion banned (JS-0339): use get-then-set pattern on Maps
-- Returns: `{ range, from, to, summary, revenue, popularServices, bookingsOverTime, retention, loyalty, loyaltyEnabled }`
+### Error Monitoring
+Two separate Sentry projects: `jottem-app` (SvelteKit, `PUBLIC_SENTRY_DSN`) and `jottem-edge-functions` (Deno, `SENTRY_DSN` Supabase secret). See "Edge Functions" above for the edge-function capture pattern.
 
-**Chart components** (`$lib/components/charts/`):
+### Media Storage (Cloudflare R2) — in progress, started 2026-08-31, Cloudflare setup done 2026-09-01
+Shop logos (`client_branding.logo_url`) and promo/showcase images (`shop_promo_images`, up to 10 active per shop, admin-managed at `/admin/promo-images`) are hosted on Cloudflare R2, not Supabase Storage — chosen specifically for R2's $0 egress pricing vs. Supabase's $0.09/GB (uncached) charged against a project-wide pooled quota, which matters for public, repeatedly-viewed assets like these. Full design rationale, decision log, and the step-by-step Cloudflare setup checklist live in the gitignored root file `R2-MEDIA-UPLOAD-PLAN.md` (not committed — mirrors the approved plan, kept as a living checklist; see PROJECT-LOG.md for the narrative version).
 
-| Component | Chart type | Key props |
-|---|---|---|
-| `LineChart.svelte` | `line` | `title`, `labels`, `datasets: LineDataset[]`, `yTickPrefix`, `showLegend`, `empty`, `height` |
-| `BarChart.svelte` | horizontal `bar` | `title`, `labels`, `values`, `barColor`, `empty`, `height` |
-| `RingChart.svelte` | `doughnut` | `title`, `segments: RingSegment[]`, `showTotal`, `empty`, `height` |
+Two buckets, matching the existing Supabase environment split: **`jottembranding`** (shared by local dev + prod, since those already share one Supabase project) and **`jottembrandingstaging`** (`jottem-staging`/Playwright only). A custom domain (`cdn.jottem.co.uk`) would need either migrating `jottem.co.uk`'s DNS fully to Cloudflare or a Business/Enterprise plan (~$250/mo) — both rejected as disproportionate. Instead, two small Cloudflare Workers (`cloudflare/media-worker/`, one `wrangler.toml` with an `[env.staging]` block) on the free `*.workers.dev` subdomain proxy GET reads from each bucket — **deployed and live**: `https://jottembranding.gmillswebdev.workers.dev` and `https://jottembrandingstaging.gmillswebdev.workers.dev`. CORS on both buckets was set via `wrangler r2 bucket cors set` (not the dashboard — the R2 API's CORS JSON needs a `rules[].allowed.{origins,methods,headers}` shape, not the flat S3-style one; configs kept at `cloudflare/media-worker/cors-*.json`). **Uploads never go through the Worker or the SvelteKit server** — the browser PUTs directly to R2 via a pre-signed URL from `POST /admin/media/upload-url` (`$lib/server/r2.ts`, `$env/static/private` convention), so file bytes never touch a Netlify Function.
 
-- Chart.js is dynamically imported inside `afterNavigate` to avoid SSR errors — never import at the top level
-- `resolveColor(color)` helper in each component resolves `'var(--css-prop)'` strings via `getComputedStyle` at chart-init time so CSS variables work inside Canvas
-- `chart?.destroy()` is always called before re-initialising to prevent memory leaks on range changes
-- `afterNavigate` fires after DOM updates, so canvas refs and reactive props are already current when `initChart()` runs
-- The `--chart-h` CSS custom property sets height; mobile breakpoint clamps to `min(220px, var(--chart-h))`
+`shop_promo_images` (migration `20260831000000_shop_promo_images.sql`, applied to both staging and prod) follows the `discount_codes` public-read + owner-all RLS shape (not `loyalty_reward_tiers`' customer-gated one), since these are meant for anonymous booking-page visitors. The 10-active-image cap is app-enforced in the `create` action (counted, not a DB constraint) — no precedent for DB-level count caps in this codebase.
 
-### CSV Export (Step 8.6)
+**Upload size caps**, split by kind since a logo needs far fewer bytes than real photography: **1MB for logos, 5MB for promo images**, both enforced client-side (instant rejection, `$lib/utils/media.ts`'s `MAX_UPLOAD_SIZE_BYTES`) and mirrored server-side in `/admin/media/upload-url` (a soft check against a client-declared `size` field — not a hard security boundary, since R2 presigned `PUT` doesn't support a signed byte-range the way presigned `POST` policies do; acceptable since this is a trusted authenticated-admin action). Both upload forms show "PNG, JPEG or WEBP — up to X.XMB" hint text sourced from the same constant.
 
-- Route: `GET /admin/bookings/export` — `+server.ts` at `src/routes/(admin)/admin/bookings/export/`
-- Auth: `event.locals.safeGetSession()` → `getRole(locals.supabase, user.id)` → 403 if not owner
-- Accepts query params: `status` (any valid BookingStatus, or omit for all), `from` (YYYY-MM-DD), `to` (YYYY-MM-DD)
-- 18 columns: ID, Date, Start Time, End Time, First Name, Last Name, Email, Phone, Service, Service Price, Barber, Status, Discount Code, Discount Amount, Loyalty Discount, Final Price, Notes, Created At
-- All datetimes formatted to Europe/London via `Intl.DateTimeFormat`; prices formatted as `£X.XX`
-- CSV escaping: cells containing `,`, `"`, `\n`, or `\r` are wrapped in `"…"`; interior `"` doubled
-- Response headers: `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="bookings-YYYY-MM-DD.csv"`
-- Export CSV button on bookings page is an `<a download>` in the filter controls bar. `exportHref` is a `$derived.by` that mirrors current filter state — maps `filters.date` to both `from` and `to` for single-day exports
+**Logo replace confirmation.** `client_branding.logo_url` only ever holds one URL — a new upload deletes the previous R2 object server-side. `Branding.svelte` shows a custom inline warning (matching the panel's existing warning-box pattern, not a browser `confirm()`) before replacing an *existing* logo (skipped on the very first upload, since there's nothing to lose). Static hint text under the logo section also explains the single-logo behaviour and recommends a transparent background (suggesting `remove.bg` as a free way to produce one).
 
-### Waitlist (Step 8.7)
+**Gotcha: Svelte 5's batched `$state`→DOM updates and auto-submitting forms.** `Branding.svelte`'s logo upload calls `logoFormEl?.requestSubmit()` right after setting the hidden `logo_url` input's bound state — without `await tick()` in between, the DOM hadn't picked up the new value yet, so the form submitted `logo_url=""` and the server rejected it. Any auto-submit-after-state-update pattern in this codebase needs the same `await tick()` before `requestSubmit()`.
 
-**Schema** (`20260521000000_waitlist.sql`, `20260521000001_waitlist_partial_unique.sql`, `20260521000002_notification_log_waitlist.sql`):
-- `shop_preferences.waitlist_enabled` (boolean) + `waitlist_mode` (`'fifo' | 'broadcast'`, default `'fifo'`)
-- `waitlist_entries`: `shop_id`, `customer_id`, `service_id`, `requested_date`, `position` (queue order), `status` (`'waiting' | 'notified' | 'booked' | 'expired' | 'closed'`), `notified_at`, `expires_at`, `created_at`
-- Uniqueness is a **partial** unique index on `(shop_id, customer_id, service_id, requested_date) WHERE status IN ('waiting', 'notified')`, not a table-wide constraint — a table-wide unique would permanently block a customer from rejoining the waitlist after leaving (`closed`) or expiring (`expired`)
-- `notification_log.booking_id` is now nullable and a `customer_id` column was added, since a waitlist notification email fires before any booking exists to attach it to
-- An original `waitlist` table (different shape — `preferred_date`, `notified_at`, no `position`/`status`) predates this work and still exists in the DB, unused by any current code — left in place rather than dropped
+**Cloudflare gotcha: a `workers.dev` subdomain must be registered account-wide before `wrangler deploy` will publish anything.** No CLI command for it — it's an account-level dashboard setting, and the obvious places to look (the "Domains" tab, an individual Worker's "Domains & Routes" tab) only offer custom-domain/DNS-migration flows. It actually lives on the account-level **Workers & Pages → Overview** page.
 
-**Admin settings** (`/admin/settings`, `?/updateWaitlist` action): toggle + FIFO/broadcast segmented control, mirrors the loyalty section's toggle pattern. **Gotcha already hit and fixed:** the mode radios are `disabled` while the toggle is off, and disabled `<input>`s are omitted from `FormData` — so unchecking the toggle used to submit an empty `waitlistMode` and fail validation, silently blocking the save. Fixed by only requiring a valid mode when `waitlistEnabled` is true, defaulting to `'fifo'` otherwise.
+**Done as of 2026-09-10:** Netlify prod env vars for the R2 keys are set, and promo images (upload/reorder/deactivate/10-cap/delete) are verified end-to-end in a browser, matching logo upload. The public booking page's promo-image layout also got its real design pass — see "Booking Page Promo Gallery" below. `feature/cloudeflare` is ready to merge to `main`. See `R2-MEDIA-UPLOAD-PLAN.md` for the full history.
 
-**Booking flow join** (`(public)/book/[slug]/`):
-- Load fetches `waitlist_enabled` and, for logged-in customers, their active (`waiting`/`notified`) `waitlist_entries` for the shop
-- `?/joinWaitlist` action validates auth, `waitlist_enabled`, service/shop match, future date, and duplicate entries (pre-check + `23505` catch), resolving-or-creating the customer via `resolveCustomer`
-- `DatePicker.svelte` shows a waitlist card when a selected date has zero slots, branching on: not logged in (sign-in link reusing the existing `handleLoginRedirect` → `/login?redirectTo=...` flow), already on the waitlist, just joined this session, or the join button. Uses the `fetch('?/joinWaitlist', { headers: { 'x-sveltekit-action': 'true' } })` pattern rather than `use:enhance`, since this is a client-only sub-step with no real navigation — updates local `$state` directly instead of `invalidateAll()`
-- **Gotcha already hit and fixed:** date cards prefetch availability in the background (`IntersectionObserver`) and previously used `status === 'unavailable'` to both grey out *and* `disable` the card, and to short-circuit `selectDate()`/`pickFromMonth()`. This made a fully-booked date's "no availability" message — and the waitlist card inside it — permanently unreachable, since the button that would reveal them was disabled the instant the prefetch resolved to zero slots. Fixed so only genuinely out-of-range dates (past, or beyond the booking window) are actually unselectable; a zero-slot date keeps its muted styling but stays clickable.
-
-**Customer dashboard** (`(customer)/dashboard/`): "Waitlist" card below the loyalty points card, shown only when active entries exist. Each row shows service/shop, formatted date (`"Mon 26 May 2026"`), and status — `waiting` → "In queue" + position; `notified` → "Slot available!" + "Book by {expires_at}". `?/leaveWaitlist` action sets `status = 'closed'`, `expires_at = now()`, ownership-checked the same way as the existing booking `cancel` action.
-
-**`_shared/notifyWaitlist.ts`** — called from `on-booking-updated` on transition to `cancelled` or `rejected` (wrapped in try/catch so a failure never blocks the status update itself). Takes `{ supabaseAdmin, shopId, cancelledDate }` — no `serviceId` param; matching is cross-service (see below):
-1. Bails early if `waitlist_enabled` is false, or no `status = 'waiting'` entries exist for that shop/date (any service)
-2. Fetches **every** waiting entry for the shop+date regardless of service, ordered by `position` — a freed slot's duration may suit a shorter service than the one that just cancelled (e.g. a 45min booking rejection can free room for a 15min waitlister even though their `service_id` differs from the cancelled booking's)
-3. Per-service availability is checked lazily via a live HTTP call to `get-available-slots` (snake_case `barber_id`/`service_id`/`date` body, service-role key as bearer token), cached in a `Map<serviceId, boolean>` so entries sharing a service don't repeat the call — a shop can have other bookings on the same date, so a single cancellation doesn't guarantee anything actually opened up
-4. FIFO: walks the queue in `position` order and notifies the **first entry whose own service actually has an open slot**, then stops — entries ahead of it that don't fit (e.g. two 45min requests when only 30min opened up) are skipped over and stay `waiting` for a later opening. Broadcast: notifies every entry whose service fits, each iteration wrapped in its own try/catch so one bad send doesn't stop the rest
-5. Marks notified entries `status = 'notified'`, `expires_at = now() + 24h`, and logs to `notification_log` with `type: 'waitlist'` and `customer_id` (not `booking_id`)
-6. Entire function body wrapped in try/catch, logs to console, never throws
-
-**Legacy `notify-waitlist` function**: an early pre-Resend stub (imports `_shared/brevo.ts`, queries the old `waitlist` table) that predates the real implementation. Left deployed as-is rather than resurrected or deleted — the real logic lives in `_shared/notifyWaitlist.ts` and is called directly from `on-booking-updated`, so this function is dead code, not a live risk.
-
-**Deployment lesson learned this session:** `get-available-slots` was found deployed from **2026-04-18** — about a month stale, predating both the split-shift refactor (2026-05-04) and the `shop_preferences` buffer_minutes migration (2026-05-09) it depends on, so the live function was silently running pre-refactor logic against a schema mismatch and never blocking out fully-booked days. There's no CI step that redeploys edge functions on merge — check `npx supabase functions list` (`updated_at`) against `git log` on the function's `index.ts` if a deployed function's behaviour doesn't match its source. `expire-pending` and `notify-waitlist` were also found stale (deployed 2026-04-10, never redeployed) during the same audit — flagged, not yet addressed.
-
-**Same lesson recurred one session later:** commit `935833c` added the entire `notifyWaitlist` call into `on-booking-updated/index.ts` and created `_shared/notifyWaitlist.ts`, but `on-booking-updated` had last been deployed ~10 minutes *before* that commit landed — so production kept running the pre-waitlist version (reject/cancel emails only, no waitlist logic at all) until it was manually redeployed the next session. Symptom was silent: no error anywhere, `waitlist_entries.status` just never left `'waiting'` and the customer dashboard had nothing new to show. **Always redeploy the specific edge function after any commit that touches its `index.ts` or anything it imports from `_shared/`/`_templates/`** — don't assume a deploy earlier in the session covered code written later in the same session.
-
-**Seed data:** `supabase/seed_july22_waitlist_test.sql` (+ `_undo.sql`) fully books out 22 July 2026 for testing. **Gotcha:** fixed-UUID seed scripts (following `seed.sql`'s convention) only work if the target environment was itself bootstrapped by `seed.sql` — a shop set up through real signup has its own generated barber/chair IDs, and a seed script written against the wrong ones fails silently (valid inserts, just against an unrelated barber) rather than erroring. Check the live `barbers`/`chairs` row IDs before reusing a fixed-UUID seed script in a different environment.
-
-`20260521000002_notification_log_waitlist.sql` (`booking_id` nullable + `customer_id` added) is confirmed applied to the remote DB — run via the Dashboard SQL Editor as a workaround after `supabase db push` failed with a DB-password/connection-pooler error (502) unrelated to this session's changes (a stale/missing cached DB password from `supabase link`, separate from the CLI access token `functions deploy` uses successfully — worth re-linking before the next `db push`).
-
-**End-to-end retest (later session):** the "webhook missing" conclusion above was wrong. Re-checked directly via `supabase db query --linked` (Management API, no Docker needed) against `pg_trigger`/`net._http_response`: the `bookings` UPDATE trigger existed, was enabled, and pointed at the right function the whole time. The actual cause of the earlier silence was `on-booking-updated`'s own early-exit (`if (booking.status === oldBooking.status) return { skipped: true }`) — most of that session's test writes happened to not change `status`, which looked identical to "the webhook never fired" from the outside. Once a genuine `pending → rejected` transition was tested, the webhook fired correctly (`{"success":true}`) — but the waitlist customer still wasn't notified, which led to the real bug below.
-
-**Real bug found in `get-available-slots`, not the waitlist code:** `notifyWaitlist`'s live availability check kept coming back empty even for a freshly-freed slot. Root cause was in `get-available-slots`' slot-grid loop — it advanced the cursor by a fixed `slotDuration` (service length + buffer) from the shift's opening time every iteration, regardless of what it found. Real bookings on a given day commonly mix durations (this shop's data mixes 45/15/30/30-min services back to back), so a grid anchored to a fixed step can walk straight past a genuine gap without ever landing a candidate inside it — even for a completely different service than the one that just freed up. Fixed by having the loop jump the cursor to the end of the *latest* conflicting booking/block when it hits one, instead of a fixed step. This is a pre-existing bug in core booking availability, not something the waitlist work introduced — any customer trying to book that same slot through the normal public flow would have hit "no availability" too. Verified live: a sparse day's slot grid was unchanged (no regression), and a specific freed gap on a busy day was newly detected, with the waitlist customer notified end-to-end (email sent, `waitlist_entries.status` → `notified`, `notification_log` row written).
-
-**Full status lifecycle now wired** (`waiting` → `notified` → `booked` → `booked` confirmed or reverted to `notified`):
-- Booking confirmation (`(public)/book/[slug]/+page.server.ts`, `confirm` action) flips a matching `notified` entry to `booked` right after a successful insert — matches on customer + shop + service + the booking's own date (computed in Europe/London), wrapped in try/catch so a waitlist-update failure never blocks the booking itself.
-- `on-booking-updated`'s `accepted` case then confirms it, matching `status IN ('notified', 'booked')` so it's correct whether the entry was already `booked` via the flow above or still `notified` via some other booking path.
-- Its `rejected` case reverts a `booked` entry back to `notified` (before the existing `notifyWaitlist` re-scan) so the customer keeps their queue position and sees "Slot available!" again, rather than silently losing it.
-- The `expire-waitlist` daily cron (below) handles the rest: expiring overdue `notified` entries, trying to advance the FIFO queue behind them, and expiring anything left for a date that's already passed.
-
-**"Book now" button** (customer dashboard, `(customer)/dashboard/`): shown on the waitlist card only when `status === 'notified'`, linking to `/book/{entry.shopSlug}?date={entry.requestedDateRaw}&service={entry.serviceId}` — all three values read from that specific entry's own row (`shops(slug)` joined into the load query), never a hardcoded shop. Matches the same `?date=&service=` query-string convention `_shared/notifyWaitlist.ts` already builds into its email link. **Known gap:** the public booking page doesn't currently read `?date=`/`?service=` from the URL at all, so the link correctly lands the customer on the right shop's page but doesn't pre-select anything yet — pre-fill support is separate, not-yet-built work.
-
-**Admin waitlist management page** (`/admin/waitlist`, nav link added to `$lib/components/layout/Nav.svelte` after "Bookings"):
-- Load groups entries by `requested_date` then `service_name` (computed client-side from the flat `entries` array the server returns).
-- Two tabs, server-driven via `?tab=upcoming|past` (not client-side toggling, since this is shop-wide data that could grow large) — "Upcoming" (`requested_date >= today`, no ceiling, the default) and "Past" (the original 7-day floor through yesterday).
-- A date-range filter (`?from=`/`?to=`, plain GET form) only renders when the active tab's grouped results exceed 3 distinct dates, or a custom range is already applied (kept visible so it stays reachable to loosen again, not just to narrow).
-- `?/closeEntry` action validates the entry belongs to the caller's shop before setting `status = 'closed'`, `expires_at = now()`.
-- Status badges use local page styling (not the shared `Badge.svelte`, which is typed for booking statuses specifically): `waiting`/`closed` → muted, `notified` → amber (+ "Expires HH:MM DD MMM"), `booked` → green, `expired` → red.
-
-**`expire-waitlist` edge function** (`supabase/functions/expire-waitlist/index.ts`) — daily cron, four steps each independently wrapped in try/catch so one failing never blocks the others:
-1. `UPDATE waitlist_entries SET status = 'expired' WHERE status = 'notified' AND expires_at < now()`, returning the affected rows.
-2. For each unique `(shop_id, service_id, requested_date)` combination among those rows: skip if the shop isn't in `fifo` mode (broadcast already notified everyone who fit when the slot opened — there's no single "next in line" to advance), skip if the date has already passed, find the next `waiting` entry for that shop/service/date, confirm a slot is actually free via a live `get-available-slots` call (fetching the shop's active barber first), and if all of that holds, call `notifyWaitlist({ supabaseAdmin, shopId, cancelledDate })` — no `serviceId`, matching its real signature (see below) — and count it as advanced.
-3. `UPDATE waitlist_entries SET status = 'expired' WHERE status IN ('waiting', 'notified') AND requested_date < CURRENT_DATE`.
-4. Returns `{ expired, advanced, pastDatesExpired }`.
-
-Scheduled via `pg_cron` + `pg_net.http_post` (`cron.schedule('expire-waitlist', '0 8 * * *', ...)` in `supabase/migrations/20260726000000_expire_waitlist_cron.sql`), matching how `send-reminders`/`expire-pending` are actually scheduled in this project — **not** via a `schedule` key in `supabase/config.toml`, which isn't wired to anything here despite being a real Supabase CLI feature. Applied directly via `supabase db query --linked` (bypassing the `db push` connection-pooler issue documented elsewhere in this file) rather than only living in the migration file — see "Migration Ledger Drift" below for why that matters.
-
-**Domain rename:** `snips.netlify.app` → `jottem.netlify.app` for testing ahead of the eventual production domain. Updated the hardcoded `SITE_URL` fallback in `_shared/notifyWaitlist.ts` and the `PUBLIC_APP_URL` Supabase secret (used by `on-booking-updated`'s review-invite link and the legacy `notify-waitlist` stub's booking link). `PUBLIC_APP_URL` is write-only via the CLI — its prior value couldn't be read back to confirm before overwriting.
+### Booking Page Promo Gallery
+`/book/[slug]` renders active `shop_promo_images` as a CSS multi-column ("masonry") gallery in a `<section>` below the entire booking-step flow (`.booking-page__gallery`, capped at 640px to match `.booking-page__card` exactly so their edges align), not a strip above it. Deliberate placement: a visitor on this page already intends to book, so a persuasion-focused gallery belongs on a future dedicated shop promo page (see Quick Reference above), not competing with the primary CTA here. `columns: 2` (mobile) / `columns: 3` (≥640px) — chosen over CSS Grid's `masonry` value, which is still unsupported in Chrome/Safari — packs admin-uploaded images of any aspect ratio (portrait/landscape/square) with no layout logic of our own; each `<img>` has `break-inside: avoid` and `loading="lazy"`/`decoding="async"` since these sit below the fold.
 
 ---
 
-### Colour Picker (Pickr)
+## Current Build Status
 
-`ColourRow.svelte` (`$lib/components/admin/`) replaced its native `<input type="color">` swatch with [Pickr](https://github.com/simonwep/pickr) (nano theme). The `pickerValue`/`hexValue` `$bindable` props and their consumers (contrast checker, live preview, form submission in `settings/+page.svelte`) are unchanged — only the swatch's own markup/wiring inside `ColourRow.svelte` changed.
+See `barbershop-build-steps.md` for the full phased checklist and exactly what's done/next, and `PROJECT-LOG.md` for the story behind each shipped feature.
 
-- **Dynamically imported inside `onMount`**, not a top-level import — same reason Chart.js is dynamically imported in the chart components (see "Analytics Dashboard" below): Pickr touches the DOM at load time and would break SvelteKit's SSR pass otherwise.
-- `defaultRepresentation: 'HEXA'` and `components.interaction: { hex: true, rgba: false, hsla: false, hsva: false, cmyk: false, ... }` keep it hex-only, matching this app's hex-only colour storage. (Pickr's actual option is `defaultRepresentation`, not `format` — and only accepts `'HEXA'`, not `'HEX'` — worth double-checking the installed package's own `.d.ts` rather than trusting a half-remembered API shape.)
-- `pickr.setColor(str, silent)` only updates the popup's *internal* state — `pickr.applyColor(silent)` is the separate call that actually repaints the visible trigger button (same as clicking Save). Both are called together whenever `pickerValue` changes from outside the picker itself (manual hex entry, or an external reset).
-- **Gotcha #1 — a Svelte 5 `$effect` that returns early before reading its dependency never re-runs.** The sync effect above originally checked `if (!pickr) return` *before* reading `pickerValue`. On the very first run `pickr` is still `undefined` (the dynamic import hasn't resolved), so the effect returned without ever reading `pickerValue` — Svelte's dependency tracker registered *no* dependencies for that run, and the effect silently never fired again for the rest of the component's life. Fixed by reading `pickerValue` unconditionally first, and making `pickr` itself `$state` so the effect also re-fires once Pickr becomes available. **General rule:** any early return in an `$effect` body before a reactive read means that value isn't tracked for that run — if the *first* run takes that branch, the effect can end up permanently inert.
-- **Gotcha #2 — 3-digit hex shorthand matched mid-keystroke and hijacked 6-digit typing.** The hex text input's regex accepted *either* a complete 6-digit hex *or* a 3-digit shorthand, checked on every keystroke (this predates Pickr — the original native-input version had the identical regex, it just never surfaced because native `<input type="color">` silently rejects malformed values). Typing `ff0000` passes through `ff0` at the 3rd character — itself valid 3-digit shorthand — so it got live-applied and Pickr expanded it to `#ffff00` (each digit doubled), hijacking the rest of the input; backspacing reproduced the same thing in reverse. Fixed: `handleHexInput` (on `oninput`) only live-applies a complete 6-digit value; a new `handleHexBlur` (on `onblur`) accepts a deliberately-finished 3-digit shorthand once the user stops typing, instead of mid-keystroke.
-- Both bugs were found by actually driving the component in a browser via a throwaway Playwright script (cleaned up afterward) — not by review alone. The first verification pass used `page.fill()` (sets the whole value in one shot) and missed gotcha #2 entirely; switching to `page.locator(...).pressSequentially()` to simulate real keystrokes reproduced it immediately.
-- `:global(.pcr-button)`/`:global(.pcr-app)` overrides are necessary (not just convenient) since Pickr portals its popup to `<body>`, outside this component's own DOM — Svelte's scoped styles can't reach it. Overrides use this app's own CSS variables (`--color-surface`, `--color-border`, etc.), not hardcoded colours — this app is actually **light**-themed by default (`--color-bg: #fafafa` in `app.css`), so a hardcoded dark override would have looked visibly wrong.
-
----
-
-### Loyalty Tier–Reached Notification (Step 8.9)
-
-Built in three separate passes in the same session: the email template, the admin settings UI, then the actual edge-function logic that triggers it. All three needed their own migrations/fixes along the way — see "Notes & Decisions Log" in the plan doc for the full narrative.
-
-**`loyaltyTierReached.ts`** (`supabase/functions/_templates/`) — follows the same dark-theme structure as every other template (`#0f0f0f` body, `#1a1a1a` card, same font stack), but its param shape diverges from the booking-based templates: `shopName`, `customerName`, `tierName`, `rewardDescription`, `currentPoints`, `colorPrimary`, `colorOnPrimary`, `bookingUrl` — no `serviceName`/`appointmentDate`, since a tier crossing has no associated appointment. `getSubject({ tierName })` also diverges from the `{ shopName }` shape every other template's `getSubject` uses. The reward card uses `colorPrimary` at 10% opacity as its background and full `colorPrimary` as its border — done via a small local `hexToRgba(hex, alpha)` helper (expands 3-digit shorthand, parses to `rgba(r,g,b,a)`) rather than CSS `color-mix()`, since email client support for `color-mix()` is unreliable.
-
-**Admin settings — Notifications section** (`/admin/settings`): a new section between Waitlist and Display Settings, structured as the future home for SMS/WhatsApp toggles from the start (both rendered as muted headings + `ComingSoon` badges, no inputs) so it won't need restructuring when those channels are built. `?/updateNotifications` action follows the exact same checkbox-parsing pattern as `?/updateWaitlist` (`formData.get('notifyLoyaltyTierReached') === 'on'`), writing to the new `shop_preferences.notify_loyalty_tier_reached` column.
-
-- **The toggle stays visible when loyalty is off, just disabled/muted** — not hidden, which was the first version. Uses the same `setting-row--muted` (opacity + `pointer-events: none`) pattern already used for the loyalty points-per-booking/pence inputs, with the toggle `<button>` itself also getting a real `disabled` attribute. The label's description swaps to "Enable the loyalty scheme to configure loyalty notifications." in that state.
-- **Status pill on the Loyalty Points panel:** since `notify_loyalty_tier_reached` defaults to `true`, a shop owner enabling loyalty for the first time gets tier emails on by default without necessarily noticing. Discussed three options (status pill / warning banner / nothing) before building — see the plan doc's Notes & Decisions Log for the full pros/cons. Landed on a small pill next to the "Loyalty Points" header reading "Tier emails: On" (amber, `--color-pending-bg`/`-text`) or "Tier emails: Off" (muted grey), wrapped in `<a href="#notifications">` to jump straight to the real control. It's a pure readout of the same `notifyLoyaltyTierReached` state already driving the Notifications toggle — no second control, so nothing can fall out of sync. Only rendered when the loyalty scheme itself is enabled (a tier-email status is meaningless with loyalty off).
-
-**`on-booking-updated` wiring** (`handleCompleted` → `awardLoyaltyPoints` → `checkLoyaltyTierReached`):
-
-1. `awardLoyaltyPoints` now returns `{ pointsAwarded, oldBalance, newBalance } | null` instead of `void`, so the balances either side of the award are available to the tier check. Returns `null` whenever no points were actually awarded (loyalty disabled, or the computed points came out ≤ 0) — the caller skips the tier check entirely in that case.
-2. `checkLoyaltyTierReached(ctx, award)` — early-returns if `pointsAwarded === 0`, if the customer has opted out via `email_confirmations` (`ctx.emailEnabled` — not in the original spec for this step, but added since every other email in this file already respects it), or if `shop_preferences.notify_loyalty_tier_reached` is off. Otherwise fetches all active `loyalty_reward_tiers` for the shop ordered by `points_required ASC`, filters to `tier.points_required > oldBalance && tier.points_required <= newBalance` (tiers newly crossed by *this* award specifically), and — if any — fetches the shop's `slug` to build `bookingUrl = ${SITE_URL}/book/${slug}` (same `SITE_URL` env fallback pattern as `_shared/notifyWaitlist.ts`).
-3. One email + one `notification_log` row (`type: 'loyalty_tier_reached'`) per newly-crossed tier, each send wrapped in its own try/catch (one tier's failure doesn't block the others), the whole function wrapped in an outer try/catch (never affects the points award, which has already committed by the time this runs).
-4. **Dedup is implicit, not `notification_log`-based** — because the crossed-tier filter compares this specific award's `oldBalance`/`newBalance`, a tier already passed on an earlier booking can never re-fire on a later one (its `points_required` is no longer `> oldBalance`). No extra lookup query needed, unlike what the plan doc originally sketched.
-5. `notification_log.type`'s CHECK constraint didn't include `'loyalty_tier_reached'` — it's not one of the original allowed values. Migration `20260727000001_notification_log_loyalty_tier_reached.sql` widened it (drop + recreate `notification_log_type_check`).
-6. `shop_preferences.notify_loyalty_tier_reached` itself needed its own migration too (`20260727000000_notify_loyalty_tier_reached.sql`) — the plan doc already described the column as if it existed, but no migration had ever actually added it. Caught before the settings page shipped (the load query would have 500'd), not after.
-
-**Bugs found and fixed while working in this area (not part of the original 8.9 spec, but caught along the way):**
-
-- **`reviewInvite`'s CTA linked to a dead route.** `handleCompleted` built `reviewUrl` as `${PUBLIC_APP_URL}/review/${booking.id}` — there has never been a route at `/review/[id]`; the real review form lives at `(customer)/booking/[id]/review/` (correctly documented in the plan doc's own route tree the whole time). Every "Leave a review" email sent before this fix linked to a 404. Fixed to `${PUBLIC_APP_URL}/booking/${booking.id}/review` and redeployed.
-- **`notification_log.brevo_message_id` renamed to `resend_message_id` and actually wired up.** The column predates the Resend migration and had always been null — confirmed via grep that nothing in the codebase read or wrote it before touching it. Migration `20260727000002_notification_log_resend_message_id.sql` renamed it (safe: nothing reads the column, so no call sites break). `sendEmail()` (`_shared/sendEmail.ts`) now returns `{ id: string }` from Resend's API response instead of discarding it (`Promise<unknown>` → `Promise<{ id: string }>`). Every call site that logs to `notification_log` now captures that id — `on-booking-created` (confirmation), `on-booking-updated` (accepted/rejected/cancelled/review-invite/loyalty-tier-reached — 5 sites), `_shared/notifyWaitlist.ts`, `send-reminders`. Owner-alert emails (new booking request, customer cancellation alert) were never logged to `notification_log` in the first place, so there's nothing to capture there — unchanged.
-- Redeployed after each fix: `on-booking-updated` (tier logic, review link fix), then `on-booking-created`/`send-reminders`/`expire-waitlist` for the message-id rename — `expire-waitlist` needed redeploying too even though its own `index.ts` wasn't touched, because it imports `_shared/notifyWaitlist.ts`, which was.
-
----
-
-### Edge Function & Migration Deployment Hygiene
-
-This project has **no CI** for Supabase — confirmed no `.github/` directory exists at all. Netlify auto-deploys the frontend on every push, but edge function deploys (`supabase functions deploy <name>`) and migration pushes (`supabase db push`) are both manual steps, easy to forget after a merge. Every staleness incident found across sessions traces back to this: fix committed → PR merges → nobody runs the deploy/push command.
-
-**Cron jobs are `pg_cron`, not `config.toml`.** `send-reminders`, `expire-pending`, and `expire-waitlist` are all scheduled as `pg_cron` jobs calling `net.http_post` directly (visible via `select * from cron.job;`), registered through a migration's raw SQL — **not** via a `[functions.x] schedule = "..."` entry in `supabase/config.toml`. That field is a real Supabase CLI feature but isn't wired to anything in this project; adding one for a new cron function would silently do nothing. Follow the existing `cron.schedule(...)` migration pattern instead (see `20260726000000_expire_waitlist_cron.sql`).
-
-**How to check for a stale deploy:** compare `npx supabase functions list` (`updated_at`, epoch ms) against `git log -1 --format=%ad -- supabase/functions/<name>/index.ts` (and anything it imports from `_shared/`/`_templates/`) — if the last commit postdates the last deploy, the live function doesn't match current source. Found this way, twice now: `get-available-slots` (a month stale, predating a schema migration it depended on) and, in a later session, `send-reminders`/`on-booking-created` — both deployed with a query against `customer_notification_preferences.email_enabled`, a column that has never existed (see "What NOT to Do"). The real columns (`email_reminders`/`email_confirmations`) were fixed in git back in May, but neither function had been redeployed since — so in production, the failed query silently returned no data, and both functions defaulted to "send anyway," ignoring customers' actual opt-out preference the whole time. Confirmed `email_enabled` doesn't appear anywhere in current source, then redeployed both.
-
-**Migration ledger can drift from reality.** `supabase migration list --linked` showed three local migrations with no matching remote entry (the waitlist partial-unique-index migration, the notification_log waitlist-columns migration, and the `expire-waitlist` cron migration) even though all three were genuinely already live — each had been applied via a `db query --linked`/Dashboard SQL Editor workaround after `db push` failed on a stale cached DB password, which never updates the migration tracking table the way `db push` itself would. Fixed via `supabase migration repair --status applied <version> --linked` for all three, without re-running any SQL. Left unfixed, a future `db push` would try to reapply migrations whose changes already exist. The underlying cause (stale cached DB password from `supabase link`) is still unresolved — re-running `supabase link` should refresh it so `db push` works normally again, rather than continuing to route around it with manual application + ledger repair.
-
-**Recommended fix, not yet built:** a GitHub Actions workflow that redeploys all edge functions on merge to `main`. Deploys are cheap and idempotent, so redeploying unchanged functions isn't a real cost, and it removes the "which functions did this PR touch" judgment call entirely.
+**Active branch:** `feature/cloudeflare` — ready to merge to `main` as of 2026-09-10. Cloudflare Turnstile bot protection on login/register/booking, unblocked 2026-08-31 (was a mistyped test secret key, not a code bug — see `barbershop-build-steps.md`'s Pickup List and PROJECT-LOG.md's "Cloudflare Turnstile Bot Protection" entry); real prod keys added to Netlify 2026-09-10. Same branch also picked up a second, separate Cloudflare integration: R2-backed media storage for shop logos + promo images — Cloudflare-side setup (CORS, Worker deploys, `workers.dev` subdomain) completed 2026-09-01, logo upload verified end-to-end in a browser 2026-09-01 (a real form-submission race bug found and fixed along the way), and promo images verified end-to-end 2026-09-10 (upload/reorder/deactivate/10-cap/delete, plus a real design pass moving the gallery below the booking form — see "Media Storage (Cloudflare R2)" and "Booking Page Promo Gallery" Quick Reference entries above). The full Playwright suite was re-run 2026-09-10 and is green (30/30) — it surfaced and fixed a real, unrelated Turnstile/e2e regression (see the Bot Protection Quick Reference entry above). Section 10 (Playwright) is otherwise separately on hold waiting for the staging Resend send quota to reset — all 8 P0 critical journeys were green as of 2026-08-29 before that, and the `supabase_realtime` gap is fixed (two stacked bugs — missing publication membership, then a missing realtime auth-token sync — see PROJECT-LOG.md). See `barbershop-build-steps.md`'s Pickup List for where to resume once merged.
 
 ---
 
 ## Reference Docs
 
-These files contain the full project plan and build checklist — read them when you need broader context on architecture, the DB schema, the booking state machine, or what phase of the build we're in:
+These files contain the full project plan, build checklist, and narrative history — read them when you need broader context:
 
 - [`barbershop-booking-app-plan.md`](./barbershop-booking-app-plan.md) — full technical plan (architecture, DB schema, routes, edge functions, RLS strategy, feature list)
-- [`barbershop-build-steps.md`](./barbershop-build-steps.md) — phased build checklist (companion to the plan above)
+- [`barbershop-build-steps.md`](./barbershop-build-steps.md) — phased build checklist (companion to the plan above) and the active pickup list
+- [`jottem-playwright-testing-plan.md`](./jottem-playwright-testing-plan.md) — the Section 10 (Playwright) testing checklist, organised by user journey/functional area, with per-item tick-off progress. Deliberately overlaps with `barbershop-build-steps.md`'s own Section 10 tracking — kept as a separate, finer-grained checklist since that's more useful while actually writing tests
+- [`PROJECT-LOG.md`](./PROJECT-LOG.md) — narrative history: session write-ups, bugs found and fixed, gotchas, and decision rationale. Read on demand, not every session
+- [`onboarding.md`](./onboarding.md) — manual runbook for standing up a new client shop (Supabase Auth invite, shop/role creation, branding, go-live checks). Read before onboarding any new client, or before touching the Invite/signup/reset auth email flows

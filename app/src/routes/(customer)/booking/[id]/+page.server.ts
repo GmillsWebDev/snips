@@ -1,6 +1,40 @@
 import { error, fail, redirect } from '@sveltejs/kit'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
+import { resolveCustomerRows } from '$lib/server/resolveCustomerIds'
 import type { PageServerLoad, Actions } from './$types'
+
+export type CancellationStatus = {
+  blocked: boolean
+  warning: boolean
+  wording: string | null
+}
+
+// Shared by both `load` (to drive the UI) and the `cancel` action (the
+// actual enforcement) — the action re-derives this itself rather than
+// trusting anything computed during load, since that's a separate request
+// and the clock (or the shop's policy) may have moved on in between.
+async function getCancellationStatus(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  shopId: string,
+  startAt: string,
+): Promise<CancellationStatus> {
+  const { data: prefs } = await admin
+    .from('shop_preferences')
+    .select('cancellation_policy_enabled, cancellation_charge_hours, cancellation_block_hours, cancellation_policy_wording')
+    .eq('shop_id', shopId)
+    .single()
+
+  if (!prefs || !prefs.cancellation_policy_enabled) {
+    return { blocked: false, warning: false, wording: null }
+  }
+
+  const hoursUntilStart = (new Date(startAt).getTime() - Date.now()) / 3_600_000
+
+  const blocked = prefs.cancellation_block_hours > 0 && hoursUntilStart <= prefs.cancellation_block_hours
+  const warning = !blocked && hoursUntilStart <= prefs.cancellation_charge_hours
+
+  return { blocked, warning, wording: prefs.cancellation_policy_wording }
+}
 
 export type BookingStatus = 'pending' | 'accepted' | 'rejected' | 'cancelled' | 'completed' | 'no_show'
 
@@ -61,38 +95,17 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 
   const admin = createSupabaseAdminClient()
 
-  // Find customer row, with email fallback for accounts where user_id was never set
-  const { data: customerByUserId } = await admin
-    .from('customers')
-    .select('id')
-    .eq('user_id', user.id)
-    .maybeSingle()
-
-  let customerId: string | null = customerByUserId?.id ?? null
-
-  if (!customerId && user.email) {
-    const { data: customerByEmail } = await admin
-      .from('customers')
-      .select('id')
-      .eq('email', user.email)
-      .maybeSingle()
-
-    if (customerByEmail) {
-      await admin
-        .from('customers')
-        .update({ user_id: user.id, is_guest: false })
-        .eq('id', customerByEmail.id)
-      customerId = customerByEmail.id
-    }
-  }
-
-  if (!customerId) error(403, 'Forbidden')
+  // A person can have one customers row per shop — resolve all of them so a
+  // booking at any shop they've used is recognised as theirs.
+  const customerRows = await resolveCustomerRows(admin, user.id, user.email)
+  if (customerRows.length === 0) error(403, 'Forbidden')
 
   const { data, error: bookingError } = await admin
     .from('bookings')
     .select(`
       id,
       customer_id,
+      shop_id,
       status,
       start_at,
       notes,
@@ -109,7 +122,9 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     .single()
 
   if (bookingError || !data) error(404, 'Booking not found')
-  if (data.customer_id !== customerId) error(403, 'Forbidden')
+  if (!customerRows.some(row => row.id === data.customer_id)) error(403, 'Forbidden')
+
+  const cancellation = await getCancellationStatus(admin, data.shop_id, data.start_at)
 
   type RawData = typeof data & {
     discount_code_id: string | null
@@ -170,7 +185,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
     chairLabel: (data.chairs as unknown as { label: string } | null)?.label ?? null,
   }
 
-  return { booking, discountCode, loyaltyTier }
+  return { booking, discountCode, loyaltyTier, cancellation }
 }
 
 export const actions: Actions = {
@@ -180,30 +195,39 @@ export const actions: Actions = {
 
     const admin = createSupabaseAdminClient()
 
-    const { data: customer } = await admin
-      .from('customers')
-      .select('id')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    if (!customer) return fail(403, { error: 'Forbidden' })
+    const customerRows = await resolveCustomerRows(admin, user.id, user.email)
+    if (customerRows.length === 0) return fail(403, { error: 'Forbidden' })
 
     const { data: booking, error: fetchErr } = await admin
       .from('bookings')
-      .select('id, customer_id, status')
+      .select('id, customer_id, shop_id, start_at, status')
       .eq('id', params.id)
       .single()
 
     if (fetchErr || !booking) return fail(404, { error: 'Booking not found' })
-    if (booking.customer_id !== customer.id) return fail(403, { error: 'Forbidden' })
+    if (!customerRows.some(row => row.id === booking.customer_id)) return fail(403, { error: 'Forbidden' })
 
     if (booking.status !== 'pending' && booking.status !== 'accepted') {
       return fail(400, { error: 'This booking cannot be cancelled' })
     }
 
+    // Re-derived independently from load's own copy — this is a separate
+    // request, and it's the only place that actually matters: a hidden
+    // cancel button is just UX, this check is the real enforcement.
+    const cancellation = await getCancellationStatus(admin, booking.shop_id, booking.start_at)
+    if (cancellation.blocked) {
+      return fail(403, {
+        error: cancellation.wording ?? 'This booking is too close to cancel online. Please contact us directly.',
+      })
+    }
+
+    const cancellationReason = cancellation.warning
+      ? 'Cancelled by customer within the shop’s cancellation policy window'
+      : 'Cancelled by customer'
+
     const { error: updateErr } = await admin
       .from('bookings')
-      .update({ status: 'cancelled', cancellation_reason: 'Cancelled by customer' })
+      .update({ status: 'cancelled', cancellation_reason: cancellationReason })
       .eq('id', params.id)
 
     if (updateErr) return fail(500, { error: 'Could not cancel the booking. Please try again.' })

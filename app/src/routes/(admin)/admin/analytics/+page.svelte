@@ -106,7 +106,7 @@
 </script>
 
 <svelte:head>
-  <title>Analytics — Snips Admin</title>
+  <title>Analytics — Jottem Admin</title>
 </svelte:head>
 
 <div class="analytics">

@@ -1,27 +1,30 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
-  import { Input, Button } from '$lib/components/ui'
-  import type { ActionData } from './$types'
+  import { Input, Button, Turnstile } from '$lib/components/ui'
+  import type { ActionData, PageData } from './$types'
 
-  let { form }: { form: ActionData } = $props()
+  let { data, form }: { data: PageData, form: ActionData } = $props()
   let loading = $state(false)
+  let turnstileToken = $state('')
 </script>
 
 <svelte:head>
-  <title>Create Account — Snips</title>
+  <title>Create Account — Jottem</title>
 </svelte:head>
 
 <div class="auth-page container">
   <div class="auth-card">
     <div class="auth-card__header">
       <h1>Create account</h1>
-      <p>Get started with Snips</p>
+      <p>Get started with Jottem</p>
     </div>
 
     {#if form?.error}
       <div class="auth-card__error">
         {form.error}
       </div>
+    {:else if data.expired}
+      <div class="auth-card__error">That confirmation link had expired or already been used. Please sign up again.</div>
     {/if}
 
     <form
@@ -30,6 +33,10 @@
         loading = true
         return async ({ update }) => {
           loading = false
+          // Turnstile tokens are single-use — clear it so a failed submit can't
+          // silently retry with the already-consumed token before the widget
+          // (remounted below via {#key form}) has issued a fresh one.
+          turnstileToken = ''
           await update()
         }
       }}
@@ -73,7 +80,13 @@
         placeholder="••••••••"
       />
 
-      <Button type="submit" {loading}>
+      {#if data.turnstileEnabled}
+        {#key form}
+          <Turnstile siteKey={data.turnstileSiteKey} bind:token={turnstileToken} />
+        {/key}
+      {/if}
+
+      <Button type="submit" {loading} disabled={loading || (data.turnstileEnabled && !turnstileToken)}>
         Create account
       </Button>
     </form>

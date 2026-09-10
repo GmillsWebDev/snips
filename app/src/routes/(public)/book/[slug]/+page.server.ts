@@ -3,6 +3,7 @@ import type { PageServerLoad, Actions } from './$types'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
 import { resolveCustomer } from '$lib/server/resolveCustomer'
 import { resolveChair } from '$lib/server/resolveChair'
+import { verifyTurnstile } from '$lib/server/verifyTurnstile'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type RewardTier = {
@@ -210,7 +211,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
   const admin = createSupabaseAdminClient()
 
-  const [servicesResult, barberResult, prefsResult, tiersResult, customerResult, brandingResult] = await Promise.all([
+  const [servicesResult, barberResult, prefsResult, tiersResult, customerResult, brandingResult, promoImagesResult] = await Promise.all([
     locals.supabase
       .from('services')
       .select('id, name, description, duration_minutes, price_pence')
@@ -227,7 +228,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
       .single(),
     admin
       .from('shop_preferences')
-      .select('booking_window_days, loyalty_enabled, waitlist_enabled')
+      .select('booking_window_days, loyalty_enabled, waitlist_enabled, cancellation_policy_enabled, cancellation_charge_hours, cancellation_block_hours, cancellation_policy_wording')
       .eq('shop_id', shopRaw.id)
       .single(),
     admin
@@ -249,6 +250,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
       .select('color_primary, color_on_primary, color_secondary, color_on_secondary, logo_url')
       .eq('shop_id', shopRaw.id)
       .maybeSingle(),
+    admin
+      .from('shop_promo_images')
+      .select('id, image_url')
+      .eq('shop_id', shopRaw.id)
+      .eq('is_active', true)
+      .order('display_order', { ascending: true }),
   ])
 
   if (servicesResult.error) throw servicesResult.error
@@ -284,8 +291,15 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     rewardTiers: (tiersResult.data ?? []) as RewardTier[],
     customerLoyaltyPoints: customerResult.data?.loyalty_points ?? null,
     branding: brandingResult.data ?? null,
+    promoImages: promoImagesResult.data ?? [],
     waitlistEnabled,
     customerWaitlistEntries,
+    cancellationPolicy: {
+      enabled: prefsResult.data?.cancellation_policy_enabled ?? false,
+      chargeHours: prefsResult.data?.cancellation_charge_hours ?? 24,
+      blockHours: prefsResult.data?.cancellation_block_hours ?? 0,
+      wording: prefsResult.data?.cancellation_policy_wording ?? null,
+    },
   }
 }
 
@@ -294,6 +308,11 @@ export const actions: Actions = {
     const form = await request.formData()
     const parsed = parseBookingForm(form)
     if (!parsed) return fail(400, { error: 'Missing required booking details.' })
+
+    const turnstileToken = form.get('cf-turnstile-response') as string | null
+    if (!(await verifyTurnstile(turnstileToken))) {
+      return fail(400, { error: 'Verification failed. Please try again.' })
+    }
 
     const {
       service_id, start_at, first_name, last_name, email, phone,
@@ -349,7 +368,17 @@ export const actions: Actions = {
       .select('id')
       .single()
 
-    if (bookingErr || !booking) return fail(500, { error: 'Could not create booking. Please try again.' })
+    if (bookingErr || !booking) {
+      // 'BOOKING_OVERLAP' (P0001) is the pre-insert trigger's friendly check;
+      // 23P01 is the bookings_no_overlap exclusion constraint, which is what
+      // actually catches a genuine race between two simultaneous requests
+      // for the same slot — see 20260821000000_bookings_no_overlap_exclusion.sql
+      const isSlotTaken = bookingErr?.code === '23P01' || bookingErr?.message?.includes('BOOKING_OVERLAP')
+      if (isSlotTaken) {
+        return fail(409, { error: 'Sorry, that time slot was just booked by someone else. Please choose another time.' })
+      }
+      return fail(500, { error: 'Could not create booking. Please try again.' })
+    }
 
     try {
       const bookedDate = new Intl.DateTimeFormat('en-GB', {

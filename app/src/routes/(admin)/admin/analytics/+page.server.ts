@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
+import { londonOffset } from '$lib/utils/london'
 import type { PageServerLoad } from './$types'
 
 type RangeKey = 'last7' | 'last30' | 'last90' | 'all' | 'custom'
@@ -8,16 +9,6 @@ const VALID_RANGES: RangeKey[] = ['last7', 'last30', 'last90', 'all', 'custom']
 
 function todayInLondon(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
-}
-
-function londonOffset(dateStr: string): string {
-  const probe = new Date(`${dateStr}T12:00:00Z`)
-  const part = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/London',
-    timeZoneName: 'shortOffset',
-  }).formatToParts(probe).find(p => p.type === 'timeZoneName')?.value ?? 'GMT'
-  const match = part.match(/GMT([+-])(\d+)/)
-  return match ? `${match[1]}${match[2].padStart(2, '0')}:00` : '+00:00'
 }
 
 function londonDateBound(dateStr: string, endOfDay: boolean): Date {
