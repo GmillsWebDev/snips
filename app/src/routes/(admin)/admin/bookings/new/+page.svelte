@@ -8,6 +8,10 @@
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
+  // The $effect below re-syncs this whenever data.agendaDate changes (e.g. onDateChange
+  // navigating to a new ?date= query, same route, no remount), so the initializer only
+  // supplies the very first render's value.
+  // svelte-ignore state_referenced_locally
   let selectedDate = $state(data.agendaDate)
   let hour = $state('')
   let minute = $state('')

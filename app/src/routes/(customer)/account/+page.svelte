@@ -9,15 +9,27 @@
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
+  // The $effect below re-syncs all nine of these on every change to `data` (e.g. after
+  // a same-route form-action revalidation) — each needs its own ignore comment, since
+  // an ignore comment only applies to the one statement directly after it.
+  // svelte-ignore state_referenced_locally
   let firstName = $state(data.customer.firstName)
+  // svelte-ignore state_referenced_locally
   let lastName  = $state(data.customer.lastName)
+  // svelte-ignore state_referenced_locally
   let phone     = $state(data.customer.phone)
 
+  // svelte-ignore state_referenced_locally
   let emailConfirmations    = $state(data.customer.notificationPrefs.emailConfirmations)
+  // svelte-ignore state_referenced_locally
   let emailReminders        = $state(data.customer.notificationPrefs.emailReminders)
+  // svelte-ignore state_referenced_locally
   let whatsappConfirmations = $state(data.customer.notificationPrefs.whatsappConfirmations)
+  // svelte-ignore state_referenced_locally
   let whatsappReminders     = $state(data.customer.notificationPrefs.whatsappReminders)
+  // svelte-ignore state_referenced_locally
   let smsConfirmations      = $state(data.customer.notificationPrefs.smsConfirmations)
+  // svelte-ignore state_referenced_locally
   let smsReminders          = $state(data.customer.notificationPrefs.smsReminders)
 
   let profileSubmitting = $state(false)

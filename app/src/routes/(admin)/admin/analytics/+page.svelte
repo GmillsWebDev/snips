@@ -22,7 +22,12 @@
   const activeRange = $derived($page.url.searchParams.get('range') ?? 'last30')
   const isCustom    = $derived(activeRange === 'custom')
 
+  // The afterNavigate below re-syncs both of these whenever the range/date query params
+  // change (same route, no remount) — each needs its own ignore comment, since
+  // an ignore comment only applies to the one statement directly after it.
+  // svelte-ignore state_referenced_locally
   let fromDate = $state(data.from.slice(0, 10))
+  // svelte-ignore state_referenced_locally
   let toDate   = $state(data.to.slice(0, 10))
 
   afterNavigate(() => {
@@ -170,13 +175,15 @@
   />
 
   <div class="chart-grid-3">
-    <BarChart
-      title="Popular services"
-      labels={data.popularServices.map(s => s.name)}
-      values={data.popularServices.map(s => s.booking_count)}
-      empty={data.popularServices.length === 0}
-      emptyMessage="No bookings in this period"
-    />
+    <div class="chart-grid-3__primary">
+      <BarChart
+        title="Popular services"
+        labels={data.popularServices.map(s => s.name)}
+        values={data.popularServices.map(s => s.booking_count)}
+        empty={data.popularServices.length === 0}
+        emptyMessage="No bookings in this period"
+      />
+    </div>
 
     <RingChart
       title="Booking breakdown"
@@ -389,7 +396,7 @@
     }
 
     /* Services bar spans full width; two ring charts share the row below */
-    .chart-grid-3 > :first-child {
+    .chart-grid-3__primary {
       grid-column: 1 / -1;
     }
   }
@@ -399,7 +406,7 @@
       grid-template-columns: repeat(3, 1fr);
     }
 
-    .chart-grid-3 > :first-child {
+    .chart-grid-3__primary {
       grid-column: auto;
     }
   }

@@ -5,10 +5,14 @@
   import type { PageData } from './$types'
 
   let { data }: { data: PageData } = $props()
-  let { shop, booking } = data
 
-  const service  = booking.services as unknown as { name: string; duration_minutes: number; price_pence: number }
-  const customer = booking.customers as unknown as { first_name: string; last_name: string; email: string; phone: string }
+  // This page is only ever reached once, immediately after the confirm action's
+  // redirect — there's no in-app path that revisits it with a different booking
+  // without a full navigation (and remount), so data.booking can't change here.
+  // svelte-ignore state_referenced_locally
+  const service  = data.booking.services as unknown as { name: string; duration_minutes: number; price_pence: number }
+  // svelte-ignore state_referenced_locally
+  const customer = data.booking.customers as unknown as { first_name: string; last_name: string; email: string; phone: string }
 
   function formatDateTime(iso: string, tz: string): string {
     return new Intl.DateTimeFormat('en-GB', {
@@ -35,7 +39,7 @@
 </script>
 
 <svelte:head>
-  <title>Booking confirmed — {shop.name}</title>
+  <title>Booking confirmed — {data.shop.name}</title>
 </svelte:head>
 
 <div class="confirm-page-shell">
@@ -53,7 +57,7 @@
         <dl class="summary__list">
           <div class="summary__row">
             <dt>Shop</dt>
-            <dd>{shop.name}</dd>
+            <dd>{data.shop.name}</dd>
           </div>
           <div class="summary__row">
             <dt>Service</dt>
@@ -69,7 +73,7 @@
           </div>
           <div class="summary__row">
             <dt>Date &amp; time</dt>
-            <dd>{formatDateTime(booking.start_at, shop.timezone)}</dd>
+            <dd>{formatDateTime(data.booking.start_at, data.shop.timezone)}</dd>
           </div>
         </dl>
       </div>

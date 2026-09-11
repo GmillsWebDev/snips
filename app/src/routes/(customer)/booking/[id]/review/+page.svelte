@@ -42,6 +42,7 @@
           class="stars"
           role="radiogroup"
           aria-label="Rating"
+          tabindex="-1"
           onmouseleave={() => (hoverRating = 0)}
         >
           {#each [1, 2, 3, 4, 5] as star (star)}

@@ -8,8 +8,18 @@
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
   let submitting = $state(false)
+  // The $effect below re-syncs this on every navigation to a different service id
+  // (same route, no remount), so the initializer only ever supplies the very first
+  // render's value.
+  // svelte-ignore state_referenced_locally
   let descValue = $state(form?.values?.description ?? data.service.description ?? '')
   let charsLeft = $derived(125 - descValue.length)
+
+  // Re-syncs descValue when navigating from one service's edit page to another's
+  // (same route, no remount) or after a validation round-trip updates `form`.
+  $effect(() => {
+    descValue = form?.values?.description ?? data.service.description ?? ''
+  })
 </script>
 
 <svelte:head>
@@ -235,15 +245,15 @@
       outline: none;
       border-color: var(--color-primary);
     }
+  }
 
-    &--short {
-      max-width: 12rem;
-      width: auto;
-    }
+  .field__input--short {
+    max-width: 12rem;
+    width: auto;
+  }
 
-    &--error {
-      border-color: var(--color-rejected-text);
-    }
+  .field__input--error {
+    border-color: var(--color-rejected-text);
   }
 
   .field__checkbox {
@@ -276,14 +286,15 @@
     flex-shrink: 0;
     transition: var(--transition);
 
-    &--low {
-      color: var(--color-pending-text);
-    }
+  }
 
-    &--empty {
-      color: var(--color-rejected-text);
-      font-weight: 600;
-    }
+  .field__char-count--low {
+    color: var(--color-pending-text);
+  }
+
+  .field__char-count--empty {
+    color: var(--color-rejected-text);
+    font-weight: 600;
   }
 
   .field__hint {

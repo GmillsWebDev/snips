@@ -8,6 +8,11 @@
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
   let submitting = $state(false)
+  // descValue is two-way bound (bind:value below), so it already holds whatever the
+  // user typed at submit time; a failed validation round-trip can never make
+  // form.values.description differ from it, since that's literally the value that
+  // was just submitted.
+  // svelte-ignore state_referenced_locally
   let descValue = $state(form?.values?.description ?? '')
   let charsLeft = $derived(125 - descValue.length)
 </script>
@@ -235,15 +240,15 @@
       outline: none;
       border-color: var(--color-primary);
     }
+  }
 
-    &--short {
-      max-width: 12rem;
-      width: auto;
-    }
+  .field__input--short {
+    max-width: 12rem;
+    width: auto;
+  }
 
-    &--error {
-      border-color: var(--color-rejected-text);
-    }
+  .field__input--error {
+    border-color: var(--color-rejected-text);
   }
 
   .field__checkbox {
@@ -276,9 +281,10 @@
     flex-shrink: 0;
     transition: var(--transition);
 
-    &--low { color: var(--color-pending-text); }
-    &--empty { color: var(--color-rejected-text); font-weight: 600; }
   }
+
+  .field__char-count--low { color: var(--color-pending-text); }
+  .field__char-count--empty { color: var(--color-rejected-text); font-weight: 600; }
 
   .field__hint {
     font-size: var(--font-size-xs);

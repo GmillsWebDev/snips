@@ -21,9 +21,17 @@
     prefill?: { first_name: string; last_name: string; email: string } | null
   } = $props()
 
+  // These four deliberately seed a one-time starting state from `prefill`, not a value
+  // that should stay synced — the user freely edits first_name/last_name/email from
+  // here (and can toggle showForm manually via the button below), so an effect that
+  // re-applied `prefill` on every change would clobber whatever they've typed.
+  // svelte-ignore state_referenced_locally
   let showForm = $state(!!prefill)
+  // svelte-ignore state_referenced_locally
   let first_name = $state(prefill?.first_name ?? '')
+  // svelte-ignore state_referenced_locally
   let last_name = $state(prefill?.last_name ?? '')
+  // svelte-ignore state_referenced_locally
   let email = $state(prefill?.email ?? '')
   let phone = $state('')
   let touched = $state({ first_name: false, last_name: false, email: false, phone: false })

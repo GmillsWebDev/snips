@@ -221,9 +221,9 @@
       outline: none;
       border-color: var(--color-primary);
     }
+  }
 
-    &--error {
-      border-color: var(--color-rejected-text);
-    }
+  .colour-hex--error {
+    border-color: var(--color-rejected-text);
   }
 </style>

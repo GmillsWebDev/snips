@@ -17,6 +17,10 @@
     form?: NotificationsForm | null
   } = $props()
 
+  // The $effect below re-syncs this on every change to `preferences` (e.g. after a
+  // same-route form-action revalidation), so the initializer only ever supplies the
+  // value for the very first render.
+  // svelte-ignore state_referenced_locally
   let notifyLoyaltyTierReached = $state(preferences.notify_loyalty_tier_reached)
   let notificationsSubmitting = $state(false)
   let open = $derived(!!form?.notificationsErrors)

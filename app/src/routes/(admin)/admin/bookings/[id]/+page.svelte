@@ -12,15 +12,23 @@
   let submitting = $state<'accept' | 'reject' | 'complete' | 'noshow' | null>(null)
 
   let notesOpen = $state(false)
+  // The $effect below re-syncs this on every navigation to a different booking id
+  // (same route, no remount), so the initializer only ever supplies the very first
+  // render's value.
+  // svelte-ignore state_referenced_locally
   let notesText = $state(data.booking.internalNotes ?? '')
   let notesSubmitting = $state(false)
   let notesSaved = $state(false)
 
+  // Re-synced by the $effect below
+  // svelte-ignore state_referenced_locally
   let loyaltyPoints = $state(data.customerLoyaltyPoints)
   let confirmingTierId = $state<string | null>(null)
   let redeemSubmitting = $state(false)
   let redeemResult = $state<{ tierName: string; newBalance: number } | null>(null)
 
+  // Re-synced by the $effect below
+  // svelte-ignore state_referenced_locally
   let loyaltyPointsRefunded = $state(data.loyaltyPointsRefunded ?? false)
 
   $effect(() => {
@@ -801,41 +809,6 @@
     flex-wrap: wrap;
   }
 
-  .btn {
-    padding: var(--space-2) var(--space-5);
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    border-radius: var(--radius-md);
-    border: 1px solid transparent;
-    cursor: pointer;
-    transition: var(--transition);
-
-    &:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
-  }
-
-  .btn--accept {
-    background: var(--color-accepted-bg);
-    color: var(--color-accepted-text);
-    border-color: var(--color-accepted-text);
-
-    &:hover:not(:disabled) {
-      filter: brightness(0.92);
-    }
-  }
-
-  .btn--reject {
-    background: var(--color-rejected-bg);
-    color: var(--color-rejected-text);
-    border-color: var(--color-rejected-text);
-
-    &:hover:not(:disabled) {
-      filter: brightness(0.92);
-    }
-  }
-
   .actions-panel--resolved {
     flex-direction: row;
     align-items: center;
@@ -1123,10 +1096,10 @@
     &:disabled {
       cursor: not-allowed;
     }
+  }
 
-    &--insufficient {
-      opacity: 0.55;
-    }
+  .redemption-tier-btn--insufficient {
+    opacity: 0.55;
   }
 
   .redemption-tier-btn__info {

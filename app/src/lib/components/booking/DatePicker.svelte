@@ -40,6 +40,10 @@
   const todayStr = toDateStr(new Date())
   const todayYear = new Date().getFullYear()
   const todayMonthIndex = new Date().getMonth()
+  // This booking flow never revalidates or navigates between two different shop slugs
+  // within one mounted instance of this component, so booking_window_days can't
+  // actually change during its lifetime.
+  // svelte-ignore state_referenced_locally
   const maxDateStr = toDateStr(new Date(noon(todayStr).getTime() + booking_window_days * 86_400_000))
 
   let windowStart = $state(noon(todayStr))
@@ -185,6 +189,9 @@
   // Dates already on the waitlist (for this service) before this component
   // mounted, vs. ones joined during this session — kept separate so the
   // "already on the waitlist" and "you just joined" messages read correctly.
+  // Deliberately a one-time snapshot, not a value that should track
+  // customerWaitlistEntries live (see comment above).
+  // svelte-ignore state_referenced_locally
   const priorWaitlistDates = new Set(
     customerWaitlistEntries.filter(e => e.service_id === service_id).map(e => e.requested_date)
   )
@@ -317,8 +324,7 @@
 </div>
 
 {#if showMonth}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="month-backdrop" onclick={() => (showMonth = false)}></div>
+  <div class="month-backdrop" role="presentation" onclick={() => (showMonth = false)}></div>
 
   <div class="month-panel" role="dialog" aria-modal="true" aria-label="Monthly calendar">
     <div class="month-panel__header">

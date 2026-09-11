@@ -808,7 +808,7 @@
 
     &:hover { background: var(--color-surface-hover); }
 
-    input[type='checkbox']:checked + & { border-color: var(--color-primary); }
+    &:has(input[type='checkbox']:checked) { border-color: var(--color-primary); }
   }
 
   /* ── Toast ───────────────────────────────────────── */

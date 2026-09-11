@@ -40,13 +40,25 @@
 
   let brandingSubmitting = $state(false)
 
+  // The $effect below re-syncs all eight of these on every change to `branding`
+  // (e.g. after a same-route form-action revalidation), so these initializers only
+  // ever supply the very first render's value — each needs its own ignore comment,
+  // since an ignore comment only applies to the one statement directly following it.
+  // svelte-ignore state_referenced_locally
   let pickerPrimary      = $state(branding.color_primary)
+  // svelte-ignore state_referenced_locally
   let hexPrimary         = $state(branding.color_primary.slice(1))
+  // svelte-ignore state_referenced_locally
   let pickerSecondary    = $state(branding.color_secondary)
+  // svelte-ignore state_referenced_locally
   let hexSecondary       = $state(branding.color_secondary.slice(1))
+  // svelte-ignore state_referenced_locally
   let pickerOnPrimary    = $state(branding.color_on_primary)
+  // svelte-ignore state_referenced_locally
   let hexOnPrimary       = $state(branding.color_on_primary.slice(1))
+  // svelte-ignore state_referenced_locally
   let pickerOnSecondary  = $state(branding.color_on_secondary)
+  // svelte-ignore state_referenced_locally
   let hexOnSecondary     = $state(branding.color_on_secondary.slice(1))
 
   let showContrastWarning = $state(false)
@@ -441,21 +453,21 @@
     font-weight: 600;
     padding: 1px var(--space-2);
     border-radius: var(--radius-full);
+  }
 
-    &--aa {
-      background: var(--color-accepted-bg);
-      color: var(--color-accepted-text);
-    }
+  .contrast-badge--aa {
+    background: var(--color-accepted-bg);
+    color: var(--color-accepted-text);
+  }
 
-    &--aa-large {
-      background: var(--color-pending-bg);
-      color: var(--color-pending-text);
-    }
+  .contrast-badge--aa-large {
+    background: var(--color-pending-bg);
+    color: var(--color-pending-text);
+  }
 
-    &--fail {
-      background: var(--color-rejected-bg);
-      color: var(--color-rejected-text);
-    }
+  .contrast-badge--fail {
+    background: var(--color-rejected-bg);
+    color: var(--color-rejected-text);
   }
 
   /* ── Contrast warning ───────────────────────── */

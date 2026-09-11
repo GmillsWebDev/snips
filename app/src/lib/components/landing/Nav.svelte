@@ -43,7 +43,7 @@
         <a
           class="navbar__link {currentPath === link.href ? 'active' : ''}"
           href={resolve(link.href)}
-          on:click={() => {
+          onclick={() => {
             menuOpen = false;
             currentPath = link.href;
           }}
@@ -58,8 +58,8 @@
     </div>
     <div
       class="hamburger {menuOpen ? 'active' : ''}"
-      on:click={toggleMenu}
-      on:keydown={(e) => {
+      onclick={toggleMenu}
+      onkeydown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           toggleMenu();
         }

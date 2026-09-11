@@ -7,6 +7,10 @@
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
   let adjustSubmitting = $state(false)
+  // The $effect below re-syncs this on every navigation to a different customer id
+  // (same route, no remount), so the initializer only ever supplies the very first
+  // render's value.
+  // svelte-ignore state_referenced_locally
   let customerLoyaltyPoints = $state(data.customer.loyaltyPoints)
   let confirmingTierId = $state<string | null>(null)
   let redeemSubmitting = $state(false)
@@ -585,10 +589,10 @@
     &:disabled {
       cursor: not-allowed;
     }
+  }
 
-    &--insufficient {
-      opacity: 0.55;
-    }
+  .redeem-tier-btn--insufficient {
+    opacity: 0.55;
   }
 
   .redeem-tier-btn__info {
