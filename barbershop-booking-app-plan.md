@@ -121,7 +121,7 @@ description text
 updated_at  timestamptz
 ```
 
-> Added `20260829000003_platform_feature_flags.sql`, on branch `feature/cloudeflare` — code-complete and verified, ready to merge to `main` as of 2026-09-10. Platform-wide (not shop-scoped), no RLS policies at all — read only via the service-role admin client, since this is an ops-level kill switch (e.g. "disable Turnstile without a redeploy if Cloudflare itself is degraded"), not a shop-owner setting like `shop_preferences`. Currently one row: `turnstile_enabled`. See CLAUDE.md's "Bot Protection" Quick Reference entry and PROJECT-LOG.md for the full design and current (blocked) status.
+> Added `20260829000003_platform_feature_flags.sql`, on branch `feature/cloudeflare` (merged to `main` via `release/August-release`). Platform-wide (not shop-scoped), no RLS policies at all — read only via the service-role admin client, since this is an ops-level kill switch (e.g. "disable Turnstile without a redeploy if Cloudflare itself is degraded"), not a shop-owner setting like `shop_preferences`. Currently one row: `turnstile_enabled`. See CLAUDE.md's "Bot Protection" Quick Reference entry and PROJECT-LOG.md for the full design history.
 
 ### `shop_promo_images`
 ```sql
@@ -133,7 +133,7 @@ is_active      boolean NOT NULL DEFAULT true
 created_at     timestamptz
 ```
 
-> Added `20260831000000_shop_promo_images.sql`, on branch `feature/cloudeflare` — code-complete and verified, ready to merge to `main` as of 2026-09-10. Admin-managed at `/admin/promo-images` (up to 10 active images per shop, app-enforced cap — not a DB constraint), rendered on the public booking page. RLS follows the `discount_codes` public-read + owner-all shape (`spi_public_read`/`spi_admin_all`), not `loyalty_reward_tiers`' customer-gated one, since these are meant for anonymous booking-page visitors. Images are hosted on Cloudflare R2, not Supabase Storage — see CLAUDE.md's "Media Storage (Cloudflare R2)" Quick Reference entry and `R2-MEDIA-UPLOAD-PLAN.md` for the full design and current status. `client_branding.logo_url` (below) uses the same R2 storage/upload pipeline.
+> Added `20260831000000_shop_promo_images.sql`, on branch `feature/cloudeflare` (merged to `main` via `release/August-release`). Admin-managed at `/admin/promo-images` (up to 10 active images per shop, app-enforced cap — not a DB constraint), rendered on the public booking page. RLS follows the `discount_codes` public-read + owner-all shape (`spi_public_read`/`spi_admin_all`), not `loyalty_reward_tiers`' customer-gated one, since these are meant for anonymous booking-page visitors. Images are hosted on Cloudflare R2, not Supabase Storage — see CLAUDE.md's "Media Storage (Cloudflare R2)" Quick Reference entry and `R2-MEDIA-UPLOAD-PLAN.md` for the full design and current status. `client_branding.logo_url` (below) uses the same R2 storage/upload pipeline.
 
 ### `client_types`
 ```sql
