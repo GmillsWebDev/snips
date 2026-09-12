@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { sendEmail } from "../_shared/sendEmail.ts";
 import { captureError } from "../_shared/sentry.ts";
+import { escapeHtml } from "../_shared/escapeHtml.ts";
 
 const createAdminClient = () =>
   createClient(
@@ -50,7 +51,9 @@ Deno.serve(async (req) => {
     const magicLink = linkData.properties?.action_link;
     if (!magicLink) throw new Error("Magic link URL not returned");
 
-    const customerName = `${booking.customer.first_name} ${booking.customer.last_name}`;
+    const customerName = escapeHtml(`${booking.customer.first_name} ${booking.customer.last_name}`);
+    const shopName = escapeHtml(booking.shop.name);
+    const serviceName = escapeHtml(booking.service.name);
     const formattedDate = new Date(booking.start_at).toLocaleString("en-GB", {
       weekday: "long",
       day: "numeric",
@@ -62,7 +65,7 @@ Deno.serve(async (req) => {
 
     await sendEmail({
       to: email,
-      subject: `Manage your booking at ${booking.shop.name}`,
+      subject: `Manage your booking at ${shopName}`,
       html: `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>
@@ -79,11 +82,11 @@ Deno.serve(async (req) => {
           <table width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #2a2a2a;margin-bottom:32px;">
             <tr><td style="padding:16px 0;border-bottom:1px solid #2a2a2a;">
               <span style="font-size:12px;color:#666;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:0.08em;">Shop</span>
-              <span style="font-size:15px;color:#ffffff;">${booking.shop.name}</span>
+              <span style="font-size:15px;color:#ffffff;">${shopName}</span>
             </td></tr>
             <tr><td style="padding:16px 0;border-bottom:1px solid #2a2a2a;">
               <span style="font-size:12px;color:#666;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:0.08em;">Service</span>
-              <span style="font-size:15px;color:#ffffff;">${booking.service.name}</span>
+              <span style="font-size:15px;color:#ffffff;">${serviceName}</span>
             </td></tr>
             <tr><td style="padding:16px 0;">
               <span style="font-size:12px;color:#666;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:0.08em;">Date &amp; Time</span>

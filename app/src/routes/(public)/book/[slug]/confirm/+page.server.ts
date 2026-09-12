@@ -16,6 +16,12 @@ export const load: PageServerLoad = async ({ params, url }) => {
     .single()
   if (!shop) error(404, 'Shop not found')
 
+  // Deliberately excludes customer email/phone — this page is reachable by
+  // anyone holding the booking id (no auth required for the guest flow), and
+  // the id travels in the URL query string, which analytics/Referer/browser
+  // history can all leak (see securityTest.md M2). Name + appointment details
+  // are enough for the "you're booked in" confirmation; contact details
+  // aren't rendered here for an unauthenticated viewer.
   const { data: booking, error: bookingErr } = await admin
     .from('bookings')
     .select(`
@@ -24,7 +30,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
       end_at,
       status,
       services ( name, duration_minutes, price_pence ),
-      customers ( first_name, last_name, email, phone )
+      customers ( first_name, last_name )
     `)
     .eq('id', booking_id)
     .eq('shop_id', shop.id)

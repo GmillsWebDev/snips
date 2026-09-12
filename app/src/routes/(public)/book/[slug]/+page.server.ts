@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from '$lib/server/supabase'
 import { resolveCustomer } from '$lib/server/resolveCustomer'
 import { resolveChair } from '$lib/server/resolveChair'
 import { verifyTurnstile } from '$lib/server/verifyTurnstile'
+import { validateDiscount } from '$lib/server/validateDiscount'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type RewardTier = {
@@ -109,9 +110,7 @@ type ParsedBookingForm = {
   email: string
   phone: string
   is_guest: boolean
-  customer_id: string | null
   discount_code_id: string | null
-  discount_amount_pence: number | null
   loyalty_tier_id: string | null
   loyalty_points_required: number | null
 }
@@ -127,16 +126,16 @@ function parseBookingForm(form: FormData): ParsedBookingForm | null {
   if (!service_id || !start_at || !first_name || !last_name || !email || !phone) return null
 
   const is_guest         = form.get('is_guest') === 'true'
-  const customer_id      = (form.get('customer_id')      as string | null) || null
   const discount_code_id = (form.get('discount_code_id') as string | null) || null
   const loyalty_tier_id  = (form.get('loyalty_tier_id')  as string | null) || null
 
+  // discount_amount_pence is deliberately NOT read from the form here — the
+  // confirm action re-validates and recomputes it server-side via
+  // validateDiscount() rather than trusting a client-supplied amount (see
+  // securityTest.md H3).
   return {
     service_id, start_at, first_name, last_name, email, phone,
-    is_guest, customer_id, discount_code_id,
-    discount_amount_pence: discount_code_id
-      ? (parseInt(form.get('discount_amount_pence') as string ?? '0', 10) || 0)
-      : null,
+    is_guest, discount_code_id,
     loyalty_tier_id,
     loyalty_points_required: loyalty_tier_id
       ? (parseInt(form.get('loyalty_points_required') as string ?? '0', 10) || 0)
@@ -149,6 +148,7 @@ type BookingContext = {
   end_at: string
   barber: { id: string }
   chair_id: string
+  service: { price_pence: number }
 }
 
 async function resolveBookingContext(
@@ -167,7 +167,7 @@ async function resolveBookingContext(
 
   const { data: service, error: serviceErr } = await supabase
     .from('services')
-    .select('id, duration_minutes')
+    .select('id, duration_minutes, price_pence')
     .eq('id', serviceId)
     .eq('shop_id', shop.id)
     .eq('is_active', true)
@@ -191,7 +191,7 @@ async function resolveBookingContext(
   const chair_id = await resolveChair(supabase, barber.id, shop.id)
   if (!chair_id) throw new Error('No chair available.')
 
-  return { shop, end_at, barber, chair_id }
+  return { shop, end_at, barber, chair_id, service: { price_pence: service.price_pence } }
 }
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -316,7 +316,7 @@ export const actions: Actions = {
 
     const {
       service_id, start_at, first_name, last_name, email, phone,
-      is_guest, customer_id, discount_code_id, discount_amount_pence,
+      is_guest, discount_code_id,
       loyalty_tier_id, loyalty_points_required,
     } = parsed
 
@@ -335,21 +335,75 @@ export const actions: Actions = {
 
     let resolved_customer_id: string
 
-    if (!is_guest && customer_id) {
-      resolved_customer_id = customer_id
+    // Authenticated bookings resolve the customer id from the session, never
+    // from client input — a posted customer_id was previously trusted
+    // verbatim, letting an attacker attach a booking (and any redeemed
+    // loyalty reward) to a victim customer's row just by knowing their id
+    // (see securityTest.md H3).
+    if (!is_guest) {
+      const { user } = await locals.safeGetSession()
+      if (!user) return fail(401, { error: 'Not authenticated' })
+
+      const { data: existing } = await admin
+        .from('customers')
+        .select('id')
+        .eq('shop_id', shop.id)
+        .eq('user_id', user.id)
+        .maybeSingle()
+
+      if (existing) {
+        resolved_customer_id = existing.id
+      } else {
+        const id = await resolveCustomer(admin, {
+          shopId: shop.id,
+          email,
+          firstName: first_name,
+          lastName: last_name,
+          phone,
+          isGuest: false,
+          userId: user.id,
+        })
+        if (!id) return fail(500, { error: 'Could not save your details. Please try again.' })
+        resolved_customer_id = id
+      }
     } else {
-      const user_id = !is_guest ? (await locals.safeGetSession()).user?.id ?? null : null
       const id = await resolveCustomer(admin, {
         shopId: shop.id,
         email,
         firstName: first_name,
         lastName: last_name,
         phone,
-        isGuest: !user_id,
-        userId: user_id,
+        isGuest: true,
+        userId: null,
       })
       if (!id) return fail(500, { error: 'Could not save your details. Please try again.' })
       resolved_customer_id = id
+    }
+
+    // Re-validate the discount code server-side rather than trusting a
+    // client-supplied discount_amount_pence — the client only ever sends the
+    // already-resolved discountCodeId (from the earlier /api/validate-discount
+    // call), never the raw code, so the lookup is by id, still shop-scoped so
+    // an id can't be replayed against a different shop (see securityTest.md H3).
+    let resolved_discount_code_id: string | null = null
+    let resolved_discount_amount_pence: number | null = null
+
+    if (discount_code_id) {
+      const discountResult = await validateDiscount(
+        admin,
+        { discountCodeId: discount_code_id },
+        {
+          shopId: shop.id,
+          serviceId: service_id,
+          pricePence: ctx.service.price_pence,
+          customerId: resolved_customer_id,
+        },
+      )
+      if (!discountResult.valid) {
+        return fail(400, { error: discountResult.error })
+      }
+      resolved_discount_code_id = discountResult.discountCodeId
+      resolved_discount_amount_pence = discountResult.discountAmountPence
     }
 
     const { data: booking, error: bookingErr } = await admin
@@ -363,7 +417,9 @@ export const actions: Actions = {
         start_at,
         end_at,
         status: 'pending',
-        ...(discount_code_id ? { discount_code_id, discount_amount_pence } : {}),
+        ...(resolved_discount_code_id
+          ? { discount_code_id: resolved_discount_code_id, discount_amount_pence: resolved_discount_amount_pence }
+          : {}),
       })
       .select('id')
       .single()
@@ -404,9 +460,9 @@ export const actions: Actions = {
       // Non-fatal — booking is already created
     }
 
-    if (discount_code_id) {
+    if (resolved_discount_code_id) {
       try {
-        await trackDiscountUse(admin, discount_code_id, resolved_customer_id, booking.id)
+        await trackDiscountUse(admin, resolved_discount_code_id, resolved_customer_id, booking.id)
       } catch {
         // Non-fatal — booking is already created
       }
