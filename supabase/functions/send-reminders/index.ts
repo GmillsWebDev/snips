@@ -3,6 +3,7 @@ import { createAdminClient } from "../_shared/supabase.ts";
 import { sendEmail } from "../_shared/sendEmail.ts";
 import { bookingReminder, getSubject as getReminderSubject } from "../_templates/bookingReminder.ts";
 import { captureError } from "../_shared/sentry.ts";
+import { escapeHtml } from "../_shared/escapeHtml.ts";
 
 Deno.serve(async (_req) => {
   try {
@@ -71,16 +72,18 @@ Deno.serve(async (_req) => {
         minute: "2-digit",
       });
 
-      const customerName = `${booking.customer.first_name} ${booking.customer.last_name}`;
+      const customerName = escapeHtml(`${booking.customer.first_name} ${booking.customer.last_name}`);
+      const shopName = escapeHtml(booking.shop.name);
+      const serviceName = escapeHtml(booking.service.name);
 
       try {
         const { id: resendMessageId } = await sendEmail({
           to: booking.customer.email,
-          subject: getReminderSubject({ shopName: booking.shop.name }),
+          subject: getReminderSubject({ shopName }),
           html: bookingReminder({
-            shopName: booking.shop.name,
+            shopName,
             customerName,
-            serviceName: booking.service.name,
+            serviceName,
             appointmentDate,
             colorPrimary: branding?.color_primary ?? "#000000",
             colorOnPrimary: branding?.color_on_primary ?? "#ffffff",
