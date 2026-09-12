@@ -15,6 +15,8 @@ declare global {
   interface Window {
     gtagLoaded?: boolean
     csqLoaded?: boolean
+    gtag?: (...args: unknown[]) => void
+    dataLayer?: unknown[][]
     hj?: ((...args: unknown[]) => void) & { q?: unknown[][] }
     _hjSettings?: { hjid: string | number }
     turnstile?: {

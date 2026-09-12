@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import Badge from '$lib/components/ui/Badge.svelte'
   import type { PageData } from './$types'
   import type { BookingStatus } from './+page.server'
@@ -48,7 +49,8 @@
     data.filters.barber !== null
   )
 
-  const exportHref = $derived.by(() => {
+  const exportQuery = $derived.by(() => {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, converted to a string below; never stored as reactive state
     const p = new URLSearchParams()
     if (data.filters.status) p.set('status', data.filters.status)
     if (data.filters.date) {
@@ -56,10 +58,11 @@
       p.set('to', data.filters.date)
     }
     const qs = p.toString()
-    return `/admin/bookings/export${qs ? `?${qs}` : ''}`
+    return qs ? `?${qs}` : ''
   })
 
   function setFilter(key: 'status' | 'date' | 'barber', value: string | null) {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, converted to a string below; never stored as reactive state
     const params = new URLSearchParams()
     if (data.filters.status) params.set('status', data.filters.status)
     if (data.filters.date)   params.set('date',   data.filters.date)
@@ -72,7 +75,7 @@
     }
 
     const qs = params.toString()
-    goto(qs ? `?${qs}` : '?', { keepFocus: true, noScroll: true })
+    goto(resolve(`/admin/bookings?${qs}`), { keepFocus: true, noScroll: true })
   }
 </script>
 
@@ -122,12 +125,12 @@
         </select>
       {/if}
 
-      <a href={exportHref} class="export-btn" download>Export CSV</a>
-      <a href="/admin/bookings/new" class="new-booking-btn">New booking</a>
+      <a href="{resolve('/admin/bookings/export')}{exportQuery}" class="export-btn" download>Export CSV</a>
+      <a href={resolve('/admin/bookings/new')} class="new-booking-btn">New booking</a>
     </div>
   </div>
 
-  <a href="/admin/bookings/new" class="new-booking-fab" aria-label="New booking">+</a>
+  <a href={resolve('/admin/bookings/new')} class="new-booking-fab" aria-label="New booking">+</a>
 
   {#if data.bookings.length === 0}
     <div class="empty-state">
@@ -198,7 +201,7 @@
                 {/if}
               </td>
               <td class="bookings-table__action">
-                <a href="/admin/bookings/{booking.id}" class="view-btn">View</a>
+                <a href={resolve('/(admin)/admin/bookings/[id]', { id: booking.id })} class="view-btn">View</a>
               </td>
             </tr>
           {/each}

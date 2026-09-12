@@ -771,9 +771,9 @@
     }}
   >
     <div class="form-group">
-      <label class="form-label">Pattern</label>
-      <div class="type-selector">
-        {#each (['daily', 'weekly', 'fortnightly', 'monthly'] as RecurrencePattern[]) as p}
+      <span class="form-label" id="r-pattern-label">Pattern</span>
+      <div class="type-selector" role="group" aria-labelledby="r-pattern-label">
+        {#each (['daily', 'weekly', 'fortnightly', 'monthly'] as RecurrencePattern[]) as p (p)}
           <label
             class="type-selector__option"
             class:type-selector__option--active={rPattern === p}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import Button from '$lib/components/ui/Button.svelte'
   import { uploadImage } from '$lib/utils/uploadToR2'
   import { MAX_UPLOAD_SIZE_BYTES, formatBytesAsMb } from '$lib/utils/media'
@@ -38,7 +39,7 @@
 <div class="form-page">
   <header class="form-page__header">
     <h1>Add promo image</h1>
-    <a href="/admin/promo-images" class="back-link">← Back to promo images</a>
+    <a href={resolve('/admin/promo-images')} class="back-link">← Back to promo images</a>
   </header>
 
   <form
@@ -81,7 +82,7 @@
     </div>
 
     <div class="form-actions">
-      <Button variant="secondary" edges="soft" onclick={() => goto('/admin/promo-images')}>Cancel</Button>
+      <Button variant="secondary" edges="soft" onclick={() => goto(resolve('/admin/promo-images'))}>Cancel</Button>
       <Button type="submit" variant="primary" edges="soft" disabled={submitting || uploading || !imageUrl} loading={submitting}>
         {submitting ? 'Saving…' : 'Add image'}
       </Button>

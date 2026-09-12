@@ -25,7 +25,7 @@
 
   const isEmpty = $derived(empty || segments.length === 0 || segments.every(s => s.value === 0))
 
-  let canvas: HTMLCanvasElement | null = null
+  let canvas: HTMLCanvasElement | null = $state(null)
   let chart: { destroy(): void } | null = null
 
   function resolveColor(color: string): string {

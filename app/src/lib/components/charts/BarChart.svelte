@@ -21,7 +21,7 @@
 
   const isEmpty = $derived(empty || labels.length === 0)
 
-  let canvas: HTMLCanvasElement | null = null
+  let canvas: HTMLCanvasElement | null = $state(null)
   let chart: { destroy(): void } | null = null
 
   function resolveColor(color: string): string {

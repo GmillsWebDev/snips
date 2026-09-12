@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import Toast from '$lib/components/ui/Toast.svelte'
   import type { PageData } from './$types'
   import type { WaitlistEntry } from './+page.server'
@@ -20,11 +21,13 @@
   type DateGroup = { date: string; serviceGroups: ServiceGroup[] }
 
   const groupedByDate = $derived.by((): DateGroup[] => {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local grouping scratch structure, converted to a plain array below; never stored as reactive state
     const dateMap = new Map<string, Map<string, WaitlistEntry[]>>()
 
     for (const entry of data.entries) {
       let serviceMap = dateMap.get(entry.requestedDate)
       if (!serviceMap) {
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity -- same local scratch structure as dateMap above
         serviceMap = new Map()
         dateMap.set(entry.requestedDate, serviceMap)
       }
@@ -108,14 +111,14 @@
   {#if !data.waitlistEnabled}
     <div class="wl-disabled-banner">
       <p class="wl-disabled-banner__text">
-        The waitlist is currently disabled. <a href="/admin/settings">Enable it in Settings</a> to start accepting waitlist entries.
+        The waitlist is currently disabled. <a href={resolve('/admin/settings')}>Enable it in Settings</a> to start accepting waitlist entries.
       </p>
     </div>
   {/if}
 
   <nav class="wl-tabs">
-    <a href="?tab=upcoming" class="wl-tab" class:wl-tab--active={data.tab === 'upcoming'}>Upcoming</a>
-    <a href="?tab=past" class="wl-tab" class:wl-tab--active={data.tab === 'past'}>Past</a>
+    <a href="{resolve('/admin/waitlist')}?tab=upcoming" class="wl-tab" class:wl-tab--active={data.tab === 'upcoming'}>Upcoming</a>
+    <a href="{resolve('/admin/waitlist')}?tab=past" class="wl-tab" class:wl-tab--active={data.tab === 'past'}>Past</a>
   </nav>
 
   {#if showRangeFilter}
@@ -143,7 +146,7 @@
       </label>
       <button type="submit" class="wl-range-filter__submit">Filter</button>
       {#if hasCustomRange}
-        <a href="?tab={data.tab}" class="wl-range-filter__clear">Clear</a>
+        <a href="{resolve('/admin/waitlist')}?tab={data.tab}" class="wl-range-filter__clear">Clear</a>
       {/if}
     </form>
   {/if}

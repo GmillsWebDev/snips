@@ -20,6 +20,10 @@
   // Date bounds
   const today = new Date()
   const minDate = toDateString(today)
+  // This component has no import/usage anywhere in src/ (confirmed via search) and
+  // never mounts, so this is moot in practice; flagged as dead code worth a real
+  // removal pass separately.
+  // svelte-ignore state_referenced_locally
   const maxDate = toDateString(new Date(today.getTime() + booking_window_days * 86_400_000))
 
   let selected_date = $state('')

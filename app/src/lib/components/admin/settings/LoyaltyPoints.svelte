@@ -38,9 +38,15 @@
     form?: LoyaltyPointsForm | null
   } = $props()
 
+  // The $effect below re-syncs all three of these on every change to `preferences`
+  // (e.g. after a same-route form-action revalidation) — each needs its own ignore
+  // comment, since an ignore comment only applies to the one statement directly following it.
+  // svelte-ignore state_referenced_locally
   let loyaltyEnabled = $state(preferences.loyalty_enabled)
   let loyaltySubmitting = $state(false)
+  // svelte-ignore state_referenced_locally
   let perBookingValue = $state(preferences.loyalty_points_per_booking ?? 0)
+  // svelte-ignore state_referenced_locally
   let perPenceValue = $state(preferences.loyalty_points_per_pence ?? 0)
   let showStackWarning = $derived(loyaltyEnabled && perBookingValue > 0 && perPenceValue > 0)
   let addTierSubmitting = $state(false)
@@ -358,12 +364,12 @@
       color: var(--color-text);
       border-color: var(--color-text-subtle);
     }
+  }
 
-    &--on {
-      background: var(--color-pending-bg);
-      color: var(--color-pending-text);
-      border-color: transparent;
-    }
+  .status-pill--on {
+    background: var(--color-pending-bg);
+    color: var(--color-pending-text);
+    border-color: transparent;
   }
 
   .divider {
@@ -424,14 +430,14 @@
       border-color: var(--color-primary);
     }
 
-    &--wide {
-      width: 8rem;
-    }
-
     &:disabled {
       opacity: 0.6;
       cursor: not-allowed;
     }
+  }
+
+  .number-input--wide {
+    width: 8rem;
   }
 
   .field-error {
@@ -561,12 +567,12 @@
     color: var(--color-text-muted);
     border: 1px solid var(--color-border);
     white-space: nowrap;
+  }
 
-    &--active {
-      background: var(--color-accepted-bg);
-      color: var(--color-accepted-text);
-      border-color: transparent;
-    }
+  .tier-badge--active {
+    background: var(--color-accepted-bg);
+    color: var(--color-accepted-text);
+    border-color: transparent;
   }
 
   .tier-action-btn {
@@ -591,14 +597,14 @@
       opacity: 0.5;
       cursor: not-allowed;
     }
+  }
 
-    &--danger {
-      color: var(--color-rejected-text);
-      border-color: currentColor;
+  .tier-action-btn--danger {
+    color: var(--color-rejected-text);
+    border-color: currentColor;
 
-      &:hover {
-        background: var(--color-rejected-bg);
-      }
+    &:hover {
+      background: var(--color-rejected-bg);
     }
   }
 
@@ -677,9 +683,9 @@
       opacity: 0.6;
       cursor: not-allowed;
     }
+  }
 
-    &--error {
-      border-color: var(--color-rejected-text);
-    }
+  .field-input--error {
+    border-color: var(--color-rejected-text);
   }
 </style>

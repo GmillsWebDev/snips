@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import Badge from '$lib/components/ui/Badge.svelte'
   import Button from '$lib/components/ui/Button.svelte'
   import type { PageData, ActionData } from './$types'
@@ -11,15 +12,23 @@
   let submitting = $state<'accept' | 'reject' | 'complete' | 'noshow' | null>(null)
 
   let notesOpen = $state(false)
+  // The $effect below re-syncs this on every navigation to a different booking id
+  // (same route, no remount), so the initializer only ever supplies the very first
+  // render's value.
+  // svelte-ignore state_referenced_locally
   let notesText = $state(data.booking.internalNotes ?? '')
   let notesSubmitting = $state(false)
   let notesSaved = $state(false)
 
+  // Re-synced by the $effect below
+  // svelte-ignore state_referenced_locally
   let loyaltyPoints = $state(data.customerLoyaltyPoints)
   let confirmingTierId = $state<string | null>(null)
   let redeemSubmitting = $state(false)
   let redeemResult = $state<{ tierName: string; newBalance: number } | null>(null)
 
+  // Re-synced by the $effect below
+  // svelte-ignore state_referenced_locally
   let loyaltyPointsRefunded = $state(data.loyaltyPointsRefunded ?? false)
 
   $effect(() => {
@@ -42,7 +51,7 @@
 <div class="detail-page">
 
   <nav class="detail-page__nav">
-    <a href={data.backHref} class="back-link">← All bookings</a>
+    <a href={resolve(data.backHref as '/')} class="back-link">← All bookings</a>
   </nav>
 
   <header class="detail-page__header">
@@ -274,7 +283,7 @@
       <dl class="detail-list">
         <dt>Name</dt>
         <dd>
-          <a href="/admin/customers/{data.booking.customerId}" class="customer-link">
+          <a href={resolve('/(admin)/admin/customers/[id]', { id: data.booking.customerId })} class="customer-link">
             {data.booking.customer.name}
           </a>
         </dd>
@@ -414,7 +423,7 @@
         {#if data.review}
           <div class="review">
             <div class="review__stars" aria-label="Rating: {data.review.rating} out of 5">
-              {#each [1, 2, 3, 4, 5] as star}
+              {#each [1, 2, 3, 4, 5] as star (star)}
                 <span class="review__star" class:review__star--filled={star <= data.review.rating}>★</span>
               {/each}
             </div>
@@ -445,7 +454,7 @@
           {#if data.relatedBookings.upcoming}
             <div class="related__group">
               <span class="related__label">Next booking</span>
-              <a href="/admin/bookings/{data.relatedBookings.upcoming.id}" class="related-row">
+              <a href={resolve('/(admin)/admin/bookings/[id]', { id: data.relatedBookings.upcoming.id })} class="related-row">
                 <span class="related-row__when">
                   {data.relatedBookings.upcoming.date} · {data.relatedBookings.upcoming.time}
                 </span>
@@ -459,7 +468,7 @@
             <div class="related__group">
               <span class="related__label">Previous visits</span>
               {#each data.relatedBookings.previous as b (b.id)}
-                <a href="/admin/bookings/{b.id}" class="related-row">
+                <a href={resolve('/(admin)/admin/bookings/[id]', { id: b.id })} class="related-row">
                   <span class="related-row__when">{b.date} · {b.time}</span>
                   <span class="related-row__service">{b.serviceName}</span>
                   <Badge status={b.status} />
@@ -800,41 +809,6 @@
     flex-wrap: wrap;
   }
 
-  .btn {
-    padding: var(--space-2) var(--space-5);
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    border-radius: var(--radius-md);
-    border: 1px solid transparent;
-    cursor: pointer;
-    transition: var(--transition);
-
-    &:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
-  }
-
-  .btn--accept {
-    background: var(--color-accepted-bg);
-    color: var(--color-accepted-text);
-    border-color: var(--color-accepted-text);
-
-    &:hover:not(:disabled) {
-      filter: brightness(0.92);
-    }
-  }
-
-  .btn--reject {
-    background: var(--color-rejected-bg);
-    color: var(--color-rejected-text);
-    border-color: var(--color-rejected-text);
-
-    &:hover:not(:disabled) {
-      filter: brightness(0.92);
-    }
-  }
-
   .actions-panel--resolved {
     flex-direction: row;
     align-items: center;
@@ -1122,10 +1096,10 @@
     &:disabled {
       cursor: not-allowed;
     }
+  }
 
-    &--insufficient {
-      opacity: 0.55;
-    }
+  .redemption-tier-btn--insufficient {
+    opacity: 0.55;
   }
 
   .redemption-tier-btn__info {

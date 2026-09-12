@@ -1,6 +1,7 @@
 <script lang="ts">
   import { afterNavigate } from '$app/navigation'
   import { page } from '$app/stores'
+  import { resolve } from '$app/paths'
   import LineChart from '$lib/components/charts/LineChart.svelte'
   import BarChart from '$lib/components/charts/BarChart.svelte'
   import RingChart from '$lib/components/charts/RingChart.svelte'
@@ -21,7 +22,12 @@
   const activeRange = $derived($page.url.searchParams.get('range') ?? 'last30')
   const isCustom    = $derived(activeRange === 'custom')
 
+  // The afterNavigate below re-syncs both of these whenever the range/date query params
+  // change (same route, no remount) — each needs its own ignore comment, since
+  // an ignore comment only applies to the one statement directly after it.
+  // svelte-ignore state_referenced_locally
   let fromDate = $state(data.from.slice(0, 10))
+  // svelte-ignore state_referenced_locally
   let toDate   = $state(data.to.slice(0, 10))
 
   afterNavigate(() => {
@@ -116,9 +122,9 @@
   </header>
 
   <div class="range-bar" role="group" aria-label="Date range">
-    {#each RANGES as opt}
+    {#each RANGES as opt (opt.value)}
       <a
-        href="?range={opt.value}"
+        href="{resolve('/admin/analytics')}?range={opt.value}"
         class="range-btn"
         class:range-btn--active={activeRange === opt.value}
       >{opt.label}</a>
@@ -135,12 +141,12 @@
         <span>To</span>
         <input type="date" bind:value={toDate} min={fromDate} />
       </label>
-      <a href="?range=custom&from={fromDate}&to={toDate}" class="custom-range__apply">Apply</a>
+      <a href="{resolve('/admin/analytics')}?range=custom&from={fromDate}&to={toDate}" class="custom-range__apply">Apply</a>
     </div>
   {/if}
 
   <div class="stats-grid">
-    {#each statCards as card}
+    {#each statCards as card (card.label)}
       <div class="stat-card">
         <span class="stat-card__value">{card.value}</span>
         <span class="stat-card__label">{card.label}</span>
@@ -169,13 +175,15 @@
   />
 
   <div class="chart-grid-3">
-    <BarChart
-      title="Popular services"
-      labels={data.popularServices.map(s => s.name)}
-      values={data.popularServices.map(s => s.booking_count)}
-      empty={data.popularServices.length === 0}
-      emptyMessage="No bookings in this period"
-    />
+    <div class="chart-grid-3__primary">
+      <BarChart
+        title="Popular services"
+        labels={data.popularServices.map(s => s.name)}
+        values={data.popularServices.map(s => s.booking_count)}
+        empty={data.popularServices.length === 0}
+        emptyMessage="No bookings in this period"
+      />
+    </div>
 
     <RingChart
       title="Booking breakdown"
@@ -388,7 +396,7 @@
     }
 
     /* Services bar spans full width; two ring charts share the row below */
-    .chart-grid-3 > :first-child {
+    .chart-grid-3__primary {
       grid-column: 1 / -1;
     }
   }
@@ -398,7 +406,7 @@
       grid-template-columns: repeat(3, 1fr);
     }
 
-    .chart-grid-3 > :first-child {
+    .chart-grid-3__primary {
       grid-column: auto;
     }
   }

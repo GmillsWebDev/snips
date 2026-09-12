@@ -1,5 +1,7 @@
 <script lang="ts">
   import { page } from '$app/stores'
+  import { resolve } from '$app/paths'
+  import Footer from '$lib/components/layout/Footer.svelte'
   import type { PageData } from './$types'
 
   type StarType = 'full' | 'half' | 'empty'
@@ -66,7 +68,7 @@
           <div class="summary__score">
             <span class="summary__average">{data.averageRating}</span>
             <div class="summary__stars">
-              {#each starsFor(data.averageRating) as star}
+              {#each starsFor(data.averageRating) as star, i (i)}
                 {#if star === 'full'}
                   <span class="star star--full">★</span>
                 {:else if star === 'half'}
@@ -86,7 +88,7 @@
           </div>
 
           <div class="summary__breakdown">
-            {#each [5, 4, 3, 2, 1] as star}
+            {#each [5, 4, 3, 2, 1] as star (star)}
               {@const count = data.ratingBreakdown[star] ?? 0}
               {@const pct = (count / data.totalReviews) * 100}
               <div class="breakdown__row">
@@ -104,7 +106,7 @@
           {#each data.reviews as review (review.id)}
             <article class="review-card">
               <div class="review-card__stars">
-                {#each starsFor(review.rating) as star}
+                {#each starsFor(review.rating) as star, i (i)}
                   <span class="star {star === 'full' ? 'star--full' : 'star--empty'}">
                     {star === 'full' ? '★' : '☆'}
                   </span>
@@ -134,16 +136,23 @@
       {/if}
 
       <div class="reviews-page__cta">
-        <a href="/book/{data.shop.slug}" class="cta-btn">Book now</a>
+        <a href={resolve('/(public)/book/[slug]', { slug: data.shop.slug })} class="cta-btn">Book now</a>
       </div>
     </div>
   </main>
+  <Footer />
 </div>
 
 <style>
   .reviews-page {
+    display: flex;
+    flex-direction: column;
     min-height: 100vh;
     background: var(--color-bg);
+  }
+
+  .reviews-page > main {
+    flex: 1;
   }
 
   .reviews-page__header {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import Badge from '$lib/components/ui/Badge.svelte'
   import Button from '$lib/components/ui/Button.svelte'
   import type { PageData, ActionData } from './$types'
@@ -9,7 +10,7 @@
   let cancelling = $state(false)
   let showCancelWarning = $state(false)
   let bypassWarning = $state(false)
-  let cancelFormEl: HTMLFormElement | null = null
+  let cancelFormEl: HTMLFormElement | null = $state(null)
 
   function formatPrice(pence: number): string {
     return `£${(pence / 100).toFixed(2)}`
@@ -32,7 +33,7 @@
 </svelte:head>
 
 <div class="page">
-  <a href="/dashboard" class="back-link">← Back to your bookings</a>
+  <a href={resolve('/dashboard')} class="back-link">← Back to your bookings</a>
 
   <div class="booking-detail">
     <div class="booking-detail__header">

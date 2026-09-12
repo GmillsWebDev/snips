@@ -14,12 +14,12 @@ snips/
     src/
       lib/
         components/
-          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent, Toggle)
+          ui/                 ← Shared UI primitives (Button, Input, Modal, Toast, Badge, ComingSoon, CookieConsent + CookieConsentBanner, Toggle)
           booking/            ← Booking flow specific components
           admin/              ← Admin dashboard specific components (ColourRow, settings/ — SettingsSection (shared collapsible-panel wrapper), BookingPreferences, CancellationPolicy, LoyaltyPoints, Waitlist, Notifications, DisplaySettings, Branding)
           charts/             ← Reusable Chart.js chart components (LineChart, BarChart, RingChart)
           landing/            ← Marketing / landing page components (Hero, Nav, Footer, Button)
-          layout/             ← App shell components (Nav — shared admin nav)
+          layout/             ← App shell components (Nav — shared admin nav; Footer — public/customer pages; AdminFooter — admin pages)
         server/               ← Server-only Supabase clients (never imported in browser code)
         utils/                ← Shared utility/helper functions
       routes/
@@ -578,6 +578,42 @@ forbidOnly: !!process.env.CI,
 
 **Gotcha — none of these three rules are caught by `npm run check` locally.** `tsconfig.json` extends SvelteKit's generated config, which only covers `src/**` — `app/e2e/**` isn't type-checked by `svelte-check`/`tsc` at all. The automated PR checker (DeepSource) scans the whole repo including `e2e/`, so a Playwright spec can pass `npm run check` clean and still fail the PR check on exactly these rules. Worth a deliberate second look at non-null assertions, unused variables, and `!!` when writing or reviewing e2e test code specifically, since local tooling won't flag them.
 
+### Wrap internal links/navigation in `resolve()` (svelte/no-navigation-without-resolve)
+`eslint-plugin-svelte`'s recommended ruleset (which this project uses as-is, see `eslint.config.js`) flags every internal `<a href>`/`goto()` that isn't wrapped in SvelteKit's `resolve()` (from `$app/paths`, available since SvelteKit 2.26) — it type-checks the path/route-ID at compile time, catching a typo'd or renamed route before it ships instead of at click-time. **Fully adopted across the codebase as of 2026-09-10** — `npx eslint .` reports 0 remaining instances.
+
+```svelte
+<!-- ✅ Correct — static path (a literal, real URL — never includes the route-group folder name) -->
+<script>
+  import { resolve } from '$app/paths'
+</script>
+<a href={resolve('/login')}>Sign in</a>
+
+<!-- ✅ Correct — dynamic route: the route ID (not the URL) as the first arg, params as the second.
+     Route IDs DO include the route-group prefix — check .svelte-kit/non-ambient.d.ts's RouteId
+     union if unsure, don't guess. This one is really "/(public)/book/[slug]", not "/book/[slug]". -->
+<a href={resolve('/(public)/book/[slug]', { slug: shop.slug })}>Book now</a>
+
+<!-- ✅ Correct — path + query string in one resolve() call (PathnameWithSearchOrHash supports
+     `${Pathname}?${string}` natively) — don't manually concatenate a query string outside resolve() -->
+<a href={resolve(`/admin/bookings?status=${status}`)}>Filtered bookings</a>
+```
+
+```svelte
+<!-- ❌ Wrong — triggers svelte/no-navigation-without-resolve -->
+<a href="/login">Sign in</a>
+<a href="/book/{shop.slug}">Book now</a>
+
+<!-- ❌ Also wrong — resolve() must appear directly in the attribute/goto() call; hiding it behind
+     a variable, or putting it in only one branch of a ternary, doesn't satisfy the rule -->
+<script>
+  const href = resolve('/login') // then used as <a href={href}> — still flagged
+</script>
+```
+
+Same applies to programmatic navigation: `goto(resolve('/dashboard'))`, not `goto('/dashboard')`. For a `goto()` with a dynamic query string, put the whole thing (route + query) inside one `resolve()` call, same as the third example above — wrapping only the static prefix and concatenating the query outside satisfies neither ESLint nor the type checker.
+
+**One real exception:** `landing/Nav.svelte` is already-documented dead/unused code (see `barbershop-build-steps.md` — broken logo import, links to routes like `/about`/`/#Pricing` that don't exist) with no `lang="ts"`. Given it a `@ts-nocheck` rather than real route resolution — not worth wiring up type-checked navigation for code that was never live.
+
 ---
 
 ## What NOT to Do
@@ -601,6 +637,7 @@ forbidOnly: !!process.env.CI,
 - ❌ Do not use non-null assertions (`x!`) — use a real guard clause instead (`if (!x) throw new Error(...)`), which actually narrows the type too, unlike `expect(x).toBeTruthy()` (JS-0339)
 - ❌ Do not leave a variable assigned but never read afterward — delete it if nothing downstream ever uses it (JS-0356)
 - ❌ Do not use `!!x` — use `Boolean(x)` (JS-0066)
+- ❌ Do not write an internal `href`/`goto()` as a plain string — wrap it in `resolve()` from `$app/paths` (`svelte/no-navigation-without-resolve`). Fully adopted codebase-wide 2026-09-10 (see "Wrap internal links/navigation in resolve()" above for the route-ID-prefix and query-string gotchas)
 - ❌ Do not assume `npm run check` covers `app/e2e/` — it doesn't (`tsconfig.json` only covers `src/**`), so non-null assertions, unused variables, and `!!` in Playwright specs pass local typechecking clean but still fail the DeepSource PR check
 - ❌ Do not change `?.` accessors to `[0]?.` on Supabase join fields to fix TypeScript errors — this breaks many-to-one joins at runtime. Add `as unknown as T | null` casts instead (see "Supabase TypeScript Join Types" above)
 - ❌ Do not use `email_enabled` as a column name on `customer_notification_preferences` — the correct columns are `email_confirmations` and `email_reminders`
@@ -699,9 +736,24 @@ Enforcement lives in `(customer)/booking/[id]/+page.server.ts`'s shared `getCanc
 Production domain `jottem.co.uk` (Netlify DNS). Transactional email sends from a dedicated subdomain, `mail.jottem.co.uk` (not the apex — isolates sending reputation), via Resend, `sendEmail.ts`'s `from: "Jottem <bookings@mail.jottem.co.uk>"`, `reply_to: "info@jottem.co.uk"`. DMARC reporting (`rua=mailto:info@jottem.co.uk`) lives at `_dmarc.mail.jottem.co.uk` (subdomain-specific, takes precedence over the org-root `_dmarc.jottem.co.uk` per RFC 7489). `PUBLIC_APP_URL`/`SITE_URL` Supabase secrets are set to `https://jottem.co.uk` — always prefer these over any hardcoded fallback literal in code. Auth emails (reset/confirm/invite) go through Supabase's custom SMTP config (wired to the same Resend domain), a completely separate system from the edge-function `sendEmail.ts` pipeline.
 
 ### Bot Protection (Cloudflare Turnstile) — wired up, verified working
-`platform_feature_flags` (`key`/`enabled`/`description`, migration `20260829000003_platform_feature_flags.sql`, applied to both staging and prod) is a genuine platform-wide table, not per-shop like `shop_preferences` — it's an ops-level kill switch (e.g. disable Turnstile if Cloudflare itself is degraded, with no redeploy needed), not a shop-owner setting. `$lib/server/featureFlags.ts`'s `isFeatureEnabled(key)` fails open (returns `true`) if the lookup errors. Wired into login, register, and the booking-confirm step via `$lib/server/verifyTurnstile.ts` and `$lib/components/ui/Turnstile.svelte`; the flag gates both server verification and client-side widget rendering (fetched once in `(public)/+layout.server.ts`), not just one or the other — see PROJECT-LOG.md for why. **Never add `localhost` to the real Turnstile widget's domain allowlist in the Cloudflare dashboard** — the site key is effectively public (ships in page HTML), so doing so would let anyone holding it solve the challenge on their own machine and pass verification against the real secret key. Local dev and `jottem-staging` both use Cloudflare's fixed always-pass test keypair instead — site key `1x00000000000000000000AA` (24 chars), secret key `1x0000000000000000000000000000000AA` (**35 chars** — easy to mistype short by a few zeros, which silently fails every `siteverify` call with `invalid-input-secret`; see PROJECT-LOG.md's "Cloudflare Turnstile Bot Protection" entry for the real incident this caused). Real, non-test prod keys were added to Netlify 2026-09-10; `feature/cloudeflare` is ready to merge.
+`platform_feature_flags` (`key`/`enabled`/`description`, migration `20260829000003_platform_feature_flags.sql`, applied to both staging and prod) is a genuine platform-wide table, not per-shop like `shop_preferences` — it's an ops-level kill switch (e.g. disable Turnstile if Cloudflare itself is degraded, with no redeploy needed), not a shop-owner setting. `$lib/server/featureFlags.ts`'s `isFeatureEnabled(key)` fails open (returns `true`) if the lookup errors. Wired into login, register, and the booking-confirm step via `$lib/server/verifyTurnstile.ts` and `$lib/components/ui/Turnstile.svelte`; the flag gates both server verification and client-side widget rendering (fetched once in `(public)/+layout.server.ts`), not just one or the other — see PROJECT-LOG.md for why. **Never add `localhost` to the real Turnstile widget's domain allowlist in the Cloudflare dashboard** — the site key is effectively public (ships in page HTML), so doing so would let anyone holding it solve the challenge on their own machine and pass verification against the real secret key. Local dev and `jottem-staging` both use Cloudflare's fixed always-pass test keypair instead — site key `1x00000000000000000000AA` (24 chars), secret key `1x0000000000000000000000000000000AA` (**35 chars** — easy to mistype short by a few zeros, which silently fails every `siteverify` call with `invalid-input-secret`; see PROJECT-LOG.md's "Cloudflare Turnstile Bot Protection" entry for the real incident this caused). Real, non-test prod keys were added to Netlify 2026-09-10; `feature/cloudeflare` has since merged to `main` (via `release/August-release`).
 
 **Gotcha: an e2e spec that submits a form action via raw `request.post()` (bypassing the browser widget) never sends a token, and `verifyTurnstile()` fails closed on a missing one.** Hit this in `autoAcceptVsManual.spec.ts`/`discountCodes.spec.ts`/`doubleBookingRace.spec.ts` once Turnstile was wired into the booking-confirm action — all three started failing with `"Verification failed. Please try again."`. Fixed with a test-only bypass token in `verifyTurnstile.ts`, gated so it only activates when the configured secret is literally Cloudflare's published test secret (`1x0000000000000000000000000000000AA`) — structurally impossible in production, where the real secret is configured. Any new e2e spec that posts a form action containing Turnstile directly (not through the real widget) needs to add `'cf-turnstile-response': 'playwright-test-bypass'` to its form payload.
+
+### Cookie Consent (GDPR/ePrivacy)
+`$lib/components/ui/CookieConsent.svelte` (state + injection logic) + `CookieConsentBanner.svelte` (presentational), mounted in the root `src/routes/+layout.svelte` — applies site-wide, `/admin/*` included, not just public/customer routes. Two categories, both off by default: `analytics` (Google Analytics) and `recording` (Contentsquare, labelled "Product diagnostics" in the UI — "session recording" reads as more invasive than it needs to). Neither script loads unconditionally from `app.html` any more — both are only injected (`injectAnalytics()`/`injectRecording()`) after the visitor explicitly opts in, via "Accept all," "Reject all," or per-category checkboxes + "Save preferences." Decision stored in `localStorage` (`cookieConsent` key, ~6-month expiry, re-prompts after) — no DB table, no per-customer/admin consent record; a small business tool, not enterprise audit-trail territory.
+
+**No always-visible floating button** — that was the first pass, but it nags on every page load, admin dashboards included (someone in there daily). Instead, three footer variants each carry a plain "Cookie settings" text link: `landing/Footer.svelte` (marketing root only), `$lib/components/layout/Footer.svelte` (every other public/customer page — wired into `(customer)/+layout.svelte` plus each individual `(public)` page, since that group has no shared layout of its own), and `$lib/components/layout/AdminFooter.svelte` (deliberately slimmer/muted, mounted in `(admin)/+layout.svelte`). All three call `openCookieSettings()` from `$lib/utils/cookieSettings.ts` — a tiny plain-function registration (not reactive state) that lets any footer, in any route group, reopen the single `CookieConsent` instance mounted once at the root, without prop-drilling or a store.
+
+**Also surfaced under Account Settings for logged-in users** (`/admin/account` — new page, and the existing `(customer)/account`), each with a "Cookie settings" card calling the same `openCookieSettings()` trigger — a genuinely more discoverable location than a footer for something a signed-in user needs to find on purpose, not just skim past. `/admin/account` is also the first real admin self-service page in this codebase (previously admins had no way to change their own password through the UI at all); it reuses the exact `locals.supabase.auth.updateUser({ password })` pattern `reset-password` already uses. **The footer links stay too, everywhere, as a deliberate redundant path** — this is the actual GDPR/ePrivacy-standard pattern (a persistent footer cookie link is close to universal across compliant sites) and it's simpler to build than making `Footer`/`AdminFooter` auth-conditional. The consent banner itself is login-aware (`CookieConsent`'s `isLoggedIn` prop, threaded from the root layout's `data.user`): logged-in visitors are told "update this under Account Settings," anonymous ones are pointed at the footer link instead, since they have no account to point to.
+
+Contentsquare is additionally skipped entirely on `localhost` regardless of consent — local dev clicking and every Playwright run hit localhost, and would otherwise burn Contentsquare's session-recording quota on non-real traffic. GA gets an explicit `cookie_domain` only on the real `jottem.co.uk` host (quiets a benign Firefox console warning from GA's default `'auto'` domain-detection probing — see PROJECT-LOG.md), falling back to `'auto'` everywhere else.
+
+**This replaced an existing but never-wired-up `CookieConsent.svelte`** (present since 2026-05-16, zero imports anywhere in `src`, pointing at stale/different GA + Contentsquare IDs than the ones actually live in `app.html`) rather than being new scaffolding — found and reconciled in the same pass that built this.
+
+`/cookie-policy` (new `(public)` route) is **placeholder copy, not legally reviewed** — replace before relying on it for real compliance.
+
+**Scope decision, not purely technical:** admin pages are in scope for real consent, not exempted via a "it's in the merchant agreement" carve-out — ePrivacy's cookie-consent requirement is separate from whatever GDPR legal basis underlies the data itself, doesn't carve out business users of a SaaS product, and session-replay tools specifically are treated by regulators (CNIL, ICO) as needing consent, not "strictly necessary." Bundling consent into "must accept to use the product" is also disfavoured under GDPR Article 7(4)'s "freely given" requirement. This was reasoned through in-session, not confirmed by actual legal counsel — worth a real legal check before treating as settled, especially if the admin-side consent UX ever needs to change based on that answer.
 
 ### Error Monitoring
 Two separate Sentry projects: `jottem-app` (SvelteKit, `PUBLIC_SENTRY_DSN`) and `jottem-edge-functions` (Deno, `SENTRY_DSN` Supabase secret). See "Edge Functions" above for the edge-function capture pattern.
@@ -721,7 +773,7 @@ Two buckets, matching the existing Supabase environment split: **`jottembranding
 
 **Cloudflare gotcha: a `workers.dev` subdomain must be registered account-wide before `wrangler deploy` will publish anything.** No CLI command for it — it's an account-level dashboard setting, and the obvious places to look (the "Domains" tab, an individual Worker's "Domains & Routes" tab) only offer custom-domain/DNS-migration flows. It actually lives on the account-level **Workers & Pages → Overview** page.
 
-**Done as of 2026-09-10:** Netlify prod env vars for the R2 keys are set, and promo images (upload/reorder/deactivate/10-cap/delete) are verified end-to-end in a browser, matching logo upload. The public booking page's promo-image layout also got its real design pass — see "Booking Page Promo Gallery" below. `feature/cloudeflare` is ready to merge to `main`. See `R2-MEDIA-UPLOAD-PLAN.md` for the full history.
+**Done as of 2026-09-10:** Netlify prod env vars for the R2 keys are set, and promo images (upload/reorder/deactivate/10-cap/delete) are verified end-to-end in a browser, matching logo upload. The public booking page's promo-image layout also got its real design pass — see "Booking Page Promo Gallery" below. `feature/cloudeflare` has since merged to `main` (via `release/August-release`). See `R2-MEDIA-UPLOAD-PLAN.md` for the full history.
 
 ### Booking Page Promo Gallery
 `/book/[slug]` renders active `shop_promo_images` as a CSS multi-column ("masonry") gallery in a `<section>` below the entire booking-step flow (`.booking-page__gallery`, capped at 640px to match `.booking-page__card` exactly so their edges align), not a strip above it. Deliberate placement: a visitor on this page already intends to book, so a persuasion-focused gallery belongs on a future dedicated shop promo page (see Quick Reference above), not competing with the primary CTA here. `columns: 2` (mobile) / `columns: 3` (≥640px) — chosen over CSS Grid's `masonry` value, which is still unsupported in Chrome/Safari — packs admin-uploaded images of any aspect ratio (portrait/landscape/square) with no layout logic of our own; each `<img>` has `break-inside: avoid` and `loading="lazy"`/`decoding="async"` since these sit below the fold.
@@ -732,7 +784,11 @@ Two buckets, matching the existing Supabase environment split: **`jottembranding
 
 See `barbershop-build-steps.md` for the full phased checklist and exactly what's done/next, and `PROJECT-LOG.md` for the story behind each shipped feature.
 
-**Active branch:** `feature/cloudeflare` — ready to merge to `main` as of 2026-09-10. Cloudflare Turnstile bot protection on login/register/booking, unblocked 2026-08-31 (was a mistyped test secret key, not a code bug — see `barbershop-build-steps.md`'s Pickup List and PROJECT-LOG.md's "Cloudflare Turnstile Bot Protection" entry); real prod keys added to Netlify 2026-09-10. Same branch also picked up a second, separate Cloudflare integration: R2-backed media storage for shop logos + promo images — Cloudflare-side setup (CORS, Worker deploys, `workers.dev` subdomain) completed 2026-09-01, logo upload verified end-to-end in a browser 2026-09-01 (a real form-submission race bug found and fixed along the way), and promo images verified end-to-end 2026-09-10 (upload/reorder/deactivate/10-cap/delete, plus a real design pass moving the gallery below the booking form — see "Media Storage (Cloudflare R2)" and "Booking Page Promo Gallery" Quick Reference entries above). The full Playwright suite was re-run 2026-09-10 and is green (30/30) — it surfaced and fixed a real, unrelated Turnstile/e2e regression (see the Bot Protection Quick Reference entry above). Section 10 (Playwright) is otherwise separately on hold waiting for the staging Resend send quota to reset — all 8 P0 critical journeys were green as of 2026-08-29 before that, and the `supabase_realtime` gap is fixed (two stacked bugs — missing publication membership, then a missing realtime auth-token sync — see PROJECT-LOG.md). See `barbershop-build-steps.md`'s Pickup List for where to resume once merged.
+**Merged to `main`:** `feature/cloudeflare` (via `release/August-release`) — Cloudflare Turnstile bot protection on login/register/booking (real prod keys live in Netlify since 2026-09-10) and R2-backed media storage for shop logos + promo images, both fully verified end-to-end (logo upload, promo image CRUD, a 30/30 green Playwright suite). See "Bot Protection" and "Media Storage (Cloudflare R2)" Quick Reference entries above for detail. Section 10 (Playwright) is separately on hold waiting for the staging Resend send quota to reset — all 8 P0 critical journeys were green as of 2026-08-29 before that, and the `supabase_realtime` gap is fixed (two stacked bugs — missing publication membership, then a missing realtime auth-token sync — see PROJECT-LOG.md). See `barbershop-build-steps.md`'s Pickup List for where to resume Section 10.
+
+**Also merged to `main`:** `feature/cookieFixes` (PR #38) — a full GDPR cookie-consent system (site-wide accept/reject/granular consent gating GA/Contentsquare behind real opt-in, plus new Account Settings pages for admin and customer). See "Cookie Consent" Quick Reference entry above. Same branch also ran a full lint/type-check audit (114 ESLint errors, 92 `svelte-check` warnings) and fixed Tiers 1–3 (114 → 0 ESLint errors — real-bug fixes, all 24 `each`-block keys, and full codebase-wide adoption of `resolve()` for internal navigation).
+
+**Current branch:** `feature/terminal-error-tidy-up`. Finished the lint/type-check audit's Tier 4 (2026-09-11) — the remaining 88 `svelte-check` warnings (`css_unused_selector`, `state_referenced_locally`, `event_directive_deprecated`, `a11y_*`) are now down to 0, ESLint stays at 0 errors, only the 2 pre-existing unrelated `RingChart.svelte` type errors remain. Real findings along the way, not a mechanical pass: most `css_unused_selector` warnings were a Svelte compiler false positive (nested `&--modifier` selectors genuinely in use, fixed by de-nesting) rather than actual dead code; `Modal.svelte`'s Escape-to-close needed a real fix (a `<svelte:window>` listener, since a `<div>`-level `onkeydown` never received the event when focus stayed outside it); a same-line `svelte-ignore ... -- reasoning` comment caused a real 0→88 ESLint regression (`no-unused-svelte-ignore`) that had to be found and fixed; and two genuine bugs were found and fixed (a missing resync effect in `admin/services/[id]/edit`, and `book/[slug]`/`confirm` destructuring `data` — the exact anti-pattern this file already documents). Full detail in PROJECT-LOG.md's "Lint & Type-Check Audit, Tier 4 Fixed" entry. **Not yet done:** a full manual smoke test of the wider Tiers 1–3 file set (45+ files across nearly every route, only a handful eyeballed in a real browser so far) — see `barbershop-build-steps.md`'s Pickup List (top item).
 
 ---
 

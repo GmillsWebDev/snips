@@ -8,6 +8,8 @@ import { bookingCancelled, getSubject as getCancelledSubject } from "../_templat
 import { reviewInvite, getSubject as getReviewSubject } from "../_templates/reviewInvite.ts";
 import { loyaltyTierReached, getSubject as getTierReachedSubject } from "../_templates/loyaltyTierReached.ts";
 import { captureError } from "../_shared/sentry.ts";
+import { verifyWebhookSecret } from "../_shared/verifyWebhookSecret.ts";
+import { escapeHtml } from "../_shared/escapeHtml.ts";
 
 // Format a booking's start_at as a YYYY-MM-DD Europe/London calendar date —
 // used to look up waitlist entries for the day the freed-up slot falls on.
@@ -257,7 +259,7 @@ async function awardLoyaltyPoints(supabase: NotificationContext["supabase"], boo
 
     if (points <= 0) return null;
 
-    await supabase.from("loyalty_points_log").insert({
+    const { error: logErr } = await supabase.from("loyalty_points_log").insert({
       customer_id: fullBooking.customer_id,
       shop_id: fullBooking.shop_id,
       booking_id: booking.id,
@@ -265,6 +267,15 @@ async function awardLoyaltyPoints(supabase: NotificationContext["supabase"], boo
       reason: "booking_completed",
       note: null,
     });
+
+    if (logErr) {
+      // 23505 = loyalty_points_log_one_completion_award unique violation —
+      // this booking was already awarded (e.g. a replayed/forged webhook
+      // call, or any other double-fire). Not an error: skip the balance
+      // update entirely rather than double-counting.
+      if (logErr.code === "23505") return null;
+      throw logErr;
+    }
 
     const { data: customerData } = await supabase
       .from("customers")
@@ -396,6 +407,13 @@ async function handleCompleted(ctx: NotificationContext): Promise<void> {
 }
 
 Deno.serve(async (req) => {
+  if (!verifyWebhookSecret(req)) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
   try {
     const payload = await req.json();
     const booking = payload.record;
@@ -423,6 +441,16 @@ Deno.serve(async (req) => {
 
     if (error) throw error;
 
+    // Now that entry is gated on the shared secret, this only ever runs for a
+    // genuine trigger call — but switch on the freshly-fetched DB row's own
+    // status (not the payload's) as a second, independent guarantee that the
+    // dispatch below reflects what's actually in the database.
+    if (fullBooking.status !== booking.status) {
+      return new Response(JSON.stringify({ skipped: true, reason: "payload status did not match current DB row" }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
     const { data: prefs } = await supabase
       .from("customer_notification_preferences")
       .select("email_confirmations")
@@ -441,9 +469,9 @@ Deno.serve(async (req) => {
       fullBooking,
       emailEnabled: prefs?.email_confirmations !== false,
       baseParams: {
-        shopName: fullBooking.shop.name,
-        customerName: `${fullBooking.customer.first_name} ${fullBooking.customer.last_name}`,
-        serviceName: fullBooking.service.name,
+        shopName: escapeHtml(fullBooking.shop.name),
+        customerName: escapeHtml(`${fullBooking.customer.first_name} ${fullBooking.customer.last_name}`),
+        serviceName: escapeHtml(fullBooking.service.name),
         appointmentDate: new Date(fullBooking.start_at).toLocaleString("en-GB", {
           timeZone: "Europe/London",
           weekday: "long",
@@ -458,7 +486,7 @@ Deno.serve(async (req) => {
       },
     };
 
-    switch (booking.status) {
+    switch (fullBooking.status) {
       case "accepted":
         await handleAccepted(ctx);
         break;

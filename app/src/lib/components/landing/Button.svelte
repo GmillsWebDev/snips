@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { resolve } from '$app/paths'
+
     let {
         content = "Button",
         urlPath = "#",
@@ -10,7 +12,7 @@
     } = $props()
 </script>
 
-<a class="button {variant}" href={urlPath}>{content}</a>
+<a class="button {variant}" href={resolve(urlPath as '/')}>{content}</a>
 
 <style>
   .button {

@@ -16,7 +16,12 @@
     form?: WaitlistForm | null
   } = $props()
 
+  // The $effect below re-syncs both of these on every change to `preferences` (e.g.
+  // after a same-route form-action revalidation) — each needs its own ignore comment,
+  // since an ignore comment only applies to the one statement directly following it.
+  // svelte-ignore state_referenced_locally
   let waitlistEnabled = $state(preferences.waitlist_enabled)
+  // svelte-ignore state_referenced_locally
   let waitlistMode = $state(preferences.waitlist_mode)
   let waitlistSubmitting = $state(false)
   let open = $derived(!!form?.waitlistErrors)

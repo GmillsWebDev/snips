@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import type { PageData } from './$types'
 
   type Booking = {
@@ -33,6 +34,7 @@
   const days = $derived.by(() => {
     const start = new Date(data.weekStart)
     return Array.from({ length: 7 }, (_, i) => {
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, discarded after this derivation; never stored as reactive state
       const d = new Date(start)
       d.setUTCDate(start.getUTCDate() + i)
       return d
@@ -46,6 +48,7 @@
   const todayKey = londonDate(new Date())
 
   function currentMondayISO(): string {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, converted to an ISO string below; never stored as reactive state
     const d = new Date()
     const day = d.getUTCDay()
     d.setUTCDate(d.getUTCDate() - (day === 0 ? 6 : day - 1))
@@ -153,15 +156,15 @@
   <div class="cal-page__header">
     <h1>Calendar</h1>
     <div class="week-nav">
-      <a href="?week={data.prevWeek}" class="week-nav__btn">← Prev</a>
+      <a href="{resolve('/admin/calendar')}?week={data.prevWeek}" class="week-nav__btn">← Prev</a>
       <span class="week-nav__label">{weekLabel}</span>
-      <a href="?week={data.nextWeek}" class="week-nav__btn">Next →</a>
-      <a href="?week={currentMondayISO()}" class="week-nav__today">Today</a>
+      <a href="{resolve('/admin/calendar')}?week={data.nextWeek}" class="week-nav__btn">Next →</a>
+      <a href="{resolve('/admin/calendar')}?week={currentMondayISO()}" class="week-nav__today">Today</a>
     </div>
   </div>
 
   <div class="view-selector" role="group" aria-label="Days to show">
-    {#each COL_OPTIONS as opt}
+    {#each COL_OPTIONS as opt (opt)}
       <button
         type="button"
         class="view-selector__btn"
@@ -176,7 +179,7 @@
 
       <!-- Header row -->
       <div class="cal-corner"></div>
-      {#each days as day, i}
+      {#each days as day, i (londonDate(day))}
         {@const isToday = londonDate(day) === todayKey}
         <div class="cal-head" class:cal-head--today={isToday}>
           <span class="cal-head__name">{DAY_NAMES[i]}</span>
@@ -186,13 +189,13 @@
 
       <!-- Gutter -->
       <div class="cal-gutter" style="height: {totalHeight}px">
-        {#each hourSlots as slot}
+        {#each hourSlots as slot (slot.label)}
           <span class="cal-gutter__label" style="top: {slot.topPx}px">{slot.label}</span>
         {/each}
       </div>
 
       <!-- Day columns -->
-      {#each days as day, i}
+      {#each days as day, i (londonDate(day))}
         {@const dayBookings = bookingsByDay[londonDate(day)] ?? []}
         <div
           class="cal-col"
@@ -200,15 +203,15 @@
           style="height: {totalHeight}px"
           bind:this={dayColEls[i]}
         >
-          {#each hourSlots as slot}
+          {#each hourSlots as slot (slot.label)}
             <div class="cal-line cal-line--hour" style="top: {slot.topPx}px"></div>
           {/each}
-          {#each halfHourTopsPx as top}
+          {#each halfHourTopsPx as top (top)}
             <div class="cal-line cal-line--half" style="top: {top}px"></div>
           {/each}
           {#each dayBookings as b (b.id)}
             <a
-              href="/admin/bookings/{b.id}"
+              href={resolve('/(admin)/admin/bookings/[id]', { id: b.id })}
               class="booking"
               style="top: {bookingTopPx(b)}px; height: {bookingHeightPx(b)}px; {blockStyle(b.status)}"
               title={bookingTitle(b)}

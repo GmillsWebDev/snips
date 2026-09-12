@@ -52,7 +52,7 @@
           {#each data.reviews as review (review.id)}
             <tr>
               <td class="reviews-table__stars">
-                {#each starsFor(review.rating) as star}
+                {#each starsFor(review.rating) as star, i (i)}
                   <span class="star star--{star}">{star === 'full' ? '★' : '☆'}</span>
                 {/each}
               </td>

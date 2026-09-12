@@ -3,19 +3,33 @@
   import Input from '$lib/components/ui/Input.svelte'
   import Button from '$lib/components/ui/Button.svelte'
   import ComingSoon from '$lib/components/ui/ComingSoon.svelte'
+  import { openCookieSettings } from '$lib/utils/cookieSettings'
+  import { resolve } from '$app/paths'
   import type { PageData, ActionData } from './$types'
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
+  // The $effect below re-syncs all nine of these on every change to `data` (e.g. after
+  // a same-route form-action revalidation) — each needs its own ignore comment, since
+  // an ignore comment only applies to the one statement directly after it.
+  // svelte-ignore state_referenced_locally
   let firstName = $state(data.customer.firstName)
+  // svelte-ignore state_referenced_locally
   let lastName  = $state(data.customer.lastName)
+  // svelte-ignore state_referenced_locally
   let phone     = $state(data.customer.phone)
 
+  // svelte-ignore state_referenced_locally
   let emailConfirmations    = $state(data.customer.notificationPrefs.emailConfirmations)
+  // svelte-ignore state_referenced_locally
   let emailReminders        = $state(data.customer.notificationPrefs.emailReminders)
+  // svelte-ignore state_referenced_locally
   let whatsappConfirmations = $state(data.customer.notificationPrefs.whatsappConfirmations)
+  // svelte-ignore state_referenced_locally
   let whatsappReminders     = $state(data.customer.notificationPrefs.whatsappReminders)
+  // svelte-ignore state_referenced_locally
   let smsConfirmations      = $state(data.customer.notificationPrefs.smsConfirmations)
+  // svelte-ignore state_referenced_locally
   let smsReminders          = $state(data.customer.notificationPrefs.smsReminders)
 
   let profileSubmitting = $state(false)
@@ -39,7 +53,7 @@
 </svelte:head>
 
 <div class="account">
-  <a href="/dashboard" class="back-link">← Back to your bookings</a>
+  <a href={resolve('/dashboard')} class="back-link">← Back to your bookings</a>
 
   <header class="account__header">
     <h1>Account settings</h1>
@@ -249,6 +263,20 @@
         </Button>
       </div>
     </form>
+  </section>
+
+  <!-- ── Cookie settings section ──────────────────────── -->
+  <section class="card">
+    <h2 class="card__title">Cookie settings</h2>
+    <p class="panel__subheading">
+      Control which cookies run on this site — see our <a href={resolve('/cookie-policy')}>cookie policy</a>
+      for details.
+    </p>
+    <div class="card__actions">
+      <Button type="button" edges="soft" variant="secondary" onclick={openCookieSettings}>
+        Manage cookie settings
+      </Button>
+    </div>
   </section>
 </div>
 

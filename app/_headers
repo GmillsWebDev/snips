@@ -1,0 +1,10 @@
+# securityTest.md L1 — no security headers were set anywhere. CSP is handled
+# separately via SvelteKit's own kit.csp option in svelte.config.js (needs
+# per-request nonces for the hydration script, which a static file here can't
+# provide) — these are the remaining ones that are fine as static rules.
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Permissions-Policy: geolocation=(), camera=(), microphone=()

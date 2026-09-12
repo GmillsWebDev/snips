@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
+
   let {
     open = false,
     title = '',
@@ -8,13 +10,26 @@
     open?: boolean
     title?: string
     onclose?: () => void
-    children: any
+    children: Snippet
   } = $props()
 </script>
 
+<svelte:window onkeydown={(e) => { if (open && e.key === 'Escape') onclose?.() }} />
+
 {#if open}
-  <div class="modal-overlay" onclick={onclose} role="dialog" aria-modal="true">
-    <div class="modal" onclick={(e) => e.stopPropagation()}>
+  <div
+    class="modal-overlay"
+    role="dialog"
+    aria-modal="true"
+    tabindex="-1"
+    onclick={(e) => {
+      if (e.target === e.currentTarget) onclose?.()
+    }}
+    onkeydown={(e) => {
+      if (e.key === 'Escape') onclose?.()
+    }}
+  >
+    <div class="modal">
       {#if title}
         <div class="modal__header">
           <h3 class="modal__title">{title}</h3>

@@ -1,12 +1,13 @@
 <script lang="ts">
   import { invalidate } from '$app/navigation'
-  import { onMount } from 'svelte'
+  import { onMount, type Snippet } from 'svelte'
   import { createSupabaseBrowserClient } from '$lib/supabase'
+  import CookieConsent from '$lib/components/ui/CookieConsent.svelte'
   import type { LayoutData } from './$types'
   import '../app.css'
   import '../clientBranding.css'
 
-  let { data, children }: { data: LayoutData, children: any } = $props()
+  let { data, children }: { data: LayoutData, children: Snippet } = $props()
 
   const supabase = createSupabaseBrowserClient()
 
@@ -34,3 +35,4 @@
 </script>
 
 {@render children()}
+<CookieConsent isLoggedIn={data.user !== null} />

@@ -6,6 +6,7 @@
 
   let {
     siteKey,
+    // eslint-disable-next-line no-useless-assignment -- the '' default is real: it's the fallback for unbound usage, even though this component always binds it in practice and never reads it back itself
     token = $bindable(''),
   }: {
     siteKey: string
