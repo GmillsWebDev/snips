@@ -84,6 +84,17 @@
       </Button>
     </div>
   </section>
+
+  <!-- ── Sign out section ─────────────────────────────── -->
+  <section class="card">
+    <h2 class="card__title">Sign out</h2>
+    <p class="panel__subheading">End your session on this device.</p>
+    <form method="POST" action={resolve('/signout')} use:enhance>
+      <div class="card__actions">
+        <Button type="submit" edges="soft" variant="secondary">Sign out</Button>
+      </div>
+    </form>
+  </section>
 </div>
 
 <style>

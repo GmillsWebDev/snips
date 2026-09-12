@@ -57,7 +57,12 @@
 <div class="dashboard">
   <header class="dashboard__header">
     <h1>Your Bookings</h1>
-    <a href={resolve('/account')} class="dashboard__account-link">Account settings</a>
+    <div class="dashboard__header-actions">
+      <a href={resolve('/account')} class="dashboard__header-link">Account settings</a>
+      <form method="POST" action={resolve('/signout')} use:enhance>
+        <button type="submit" class="dashboard__header-link dashboard__header-link--button">Sign out</button>
+      </form>
+    </div>
   </header>
 
   <div class="tab-group" role="tablist">
@@ -282,7 +287,13 @@
     font-weight: 700;
   }
 
-  .dashboard__account-link {
+  .dashboard__header-actions {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-4);
+  }
+
+  .dashboard__header-link {
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
     text-decoration: none;
@@ -290,6 +301,16 @@
     white-space: nowrap;
 
     &:hover { color: var(--color-text); }
+  }
+
+  /* Strips native <button> chrome so the Sign out submit button reads
+     identically to the adjacent Account settings <a>. */
+  .dashboard__header-link--button {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
   }
 
   /* ── Tabs ─────────────────────────────────────────────────── */
