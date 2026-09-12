@@ -175,6 +175,16 @@ async function resolveBookingContext(
     .single()
   if (serviceErr || !service) throw new Error('Service not found.')
 
+  // Never trust the client's chosen time — a cached slot list can go stale
+  // between page load and submit, and this is also the actual enforcement
+  // point regardless of what get-available-slots offered (see PROJECT-LOG.md's
+  // "same-day past slot" bug entry). Admin manual entry deliberately allows
+  // backdated bookings for logging walk-ins after the fact (createManualBooking.ts)
+  // and is unaffected — this check only runs in the public booking flow.
+  if (new Date(startAt).getTime() <= Date.now()) {
+    throw new Error('This time has already passed. Please choose another time.')
+  }
+
   const end_at = new Date(
     new Date(startAt).getTime() + service.duration_minutes * 60_000
   ).toISOString()
