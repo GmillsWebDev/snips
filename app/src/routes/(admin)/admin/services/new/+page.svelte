@@ -1,12 +1,18 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import Button from '$lib/components/ui/Button.svelte'
   import type { PageData, ActionData } from './$types'
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
   let submitting = $state(false)
+  // descValue is two-way bound (bind:value below), so it already holds whatever the
+  // user typed at submit time; a failed validation round-trip can never make
+  // form.values.description differ from it, since that's literally the value that
+  // was just submitted.
+  // svelte-ignore state_referenced_locally
   let descValue = $state(form?.values?.description ?? '')
   let charsLeft = $derived(125 - descValue.length)
 </script>
@@ -18,7 +24,7 @@
 <div class="form-page">
   <header class="form-page__header">
     <h1>Add service</h1>
-    <a href="/admin/services" class="back-link">← Back to services</a>
+    <a href={resolve('/admin/services')} class="back-link">← Back to services</a>
   </header>
 
   <form
@@ -139,7 +145,7 @@
     </div>
 
     <div class="form-actions">
-      <Button variant="secondary" edges="soft" onclick={() => goto('/admin/services')}>Cancel</Button>
+      <Button variant="secondary" edges="soft" onclick={() => goto(resolve('/admin/services'))}>Cancel</Button>
       <Button type="submit" variant="primary" edges="soft" disabled={submitting} loading={submitting}>
         {submitting ? 'Saving…' : 'Add service'}
       </Button>
@@ -234,15 +240,15 @@
       outline: none;
       border-color: var(--color-primary);
     }
+  }
 
-    &--short {
-      max-width: 12rem;
-      width: auto;
-    }
+  .field__input--short {
+    max-width: 12rem;
+    width: auto;
+  }
 
-    &--error {
-      border-color: var(--color-rejected-text);
-    }
+  .field__input--error {
+    border-color: var(--color-rejected-text);
   }
 
   .field__checkbox {
@@ -275,9 +281,10 @@
     flex-shrink: 0;
     transition: var(--transition);
 
-    &--low { color: var(--color-pending-text); }
-    &--empty { color: var(--color-rejected-text); font-weight: 600; }
   }
+
+  .field__char-count--low { color: var(--color-pending-text); }
+  .field__char-count--empty { color: var(--color-rejected-text); font-weight: 600; }
 
   .field__hint {
     font-size: var(--font-size-xs);

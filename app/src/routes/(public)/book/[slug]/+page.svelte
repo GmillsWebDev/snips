@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { page } from '$app/stores'
   import type { PageData } from './$types'
   import { createSupabaseBrowserClient } from '$lib/supabase'
@@ -39,7 +40,6 @@
   const DRAFT_KEY = 'snips_booking_draft'
 
   let { data }: { data: PageData } = $props()
-  let { shop, services, barber_id } = data
 
   const supabase = createSupabaseBrowserClient()
 
@@ -113,7 +113,7 @@
   }
 
   async function applyDiscount() {
-    const selectedService = services.find((s) => s.id === booking.service_id)
+    const selectedService = data.services.find((s) => s.id === booking.service_id)
     if (!selectedService || !discountCodeInput.trim()) return
 
     validating = true
@@ -125,7 +125,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           code: discountCodeInput.trim(),
-          shopId: shop.id,
+          shopId: data.shop.id,
           serviceId: selectedService.id,
           pricePence: selectedService.price_pence,
           customerId: booking.customer?.customer_id ?? undefined,
@@ -162,7 +162,7 @@
     const { data: rec } = await supabase
       .from('customers')
       .select('id, first_name, last_name, email, phone')
-      .eq('shop_id', shop.id)
+      .eq('shop_id', data.shop.id)
       .eq('user_id', data.user.id)
       .maybeSingle()
     skipLoading = false
@@ -193,7 +193,9 @@
       if (draft.service_id) booking.service_id = draft.service_id
       if (draft.start_at)   booking.start_at   = draft.start_at
       if (draft.service_id && draft.start_at) await advanceFromDatetime()
-    } catch {}
+    } catch {
+      // Corrupt/unparseable draft — non-critical convenience feature, safe to just drop it.
+    }
   })
 
   function handleLoginRedirect() {
@@ -203,8 +205,10 @@
         service_id: booking.service_id,
         start_at:   booking.start_at,
       }))
-    } catch {}
-    goto(`/login?redirectTo=/book/${$page.params.slug}`)
+    } catch {
+      // sessionStorage unavailable/full — non-critical, the redirect below still proceeds either way.
+    }
+    goto(resolve(`/login?redirectTo=/book/${$page.params.slug}`))
   }
 </script>
 
@@ -320,12 +324,12 @@
 {/snippet}
 
 <svelte:head>
-  <title>Book an appointment — {shop.name}</title>
-  <meta name="description" content="Book an appointment at {shop.name} online — choose a service, pick a time, and confirm in minutes." />
+  <title>Book an appointment — {data.shop.name}</title>
+  <meta name="description" content="Book an appointment at {data.shop.name} online — choose a service, pick a time, and confirm in minutes." />
   <link rel="canonical" href="{$page.url.origin}{$page.url.pathname}" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Book an appointment — {shop.name}" />
-  <meta property="og:description" content="Book an appointment at {shop.name} online — choose a service, pick a time, and confirm in minutes." />
+  <meta property="og:title" content="Book an appointment — {data.shop.name}" />
+  <meta property="og:description" content="Book an appointment at {data.shop.name} online — choose a service, pick a time, and confirm in minutes." />
   <meta property="og:url" content="{$page.url.origin}{$page.url.pathname}" />
   {#if data.branding?.logo_url}
     <meta property="og:image" content={data.branding.logo_url} />
@@ -334,8 +338,8 @@
   {:else}
     <meta name="twitter:card" content="summary" />
   {/if}
-  <meta name="twitter:title" content="Book an appointment — {shop.name}" />
-  <meta name="twitter:description" content="Book an appointment at {shop.name} online — choose a service, pick a time, and confirm in minutes." />
+  <meta name="twitter:title" content="Book an appointment — {data.shop.name}" />
+  <meta name="twitter:description" content="Book an appointment at {data.shop.name} online — choose a service, pick a time, and confirm in minutes." />
 </svelte:head>
 
 <div
@@ -350,9 +354,9 @@
   <header class="booking-page__header">
     <div class="booking-page__header-inner container">
       {#if data.branding?.logo_url}
-        <img src={data.branding?.logo_url} alt="{shop.name} logo" class="booking-page__logo" />
+        <img src={data.branding?.logo_url} alt="{data.shop.name} logo" class="booking-page__logo" />
       {:else}
-        <span class="booking-page__shop-name">{shop.name}</span>
+        <span class="booking-page__shop-name">{data.shop.name}</span>
       {/if}
     </div>
   </header>
@@ -360,11 +364,11 @@
   <main class="container">
     <div class="booking-page__card">
       <h1>Book an appointment</h1>
-      <p class="booking-page__subtitle">at {shop.name}</p>
+      <p class="booking-page__subtitle">at {data.shop.name}</p>
 
       {#if step === 'service'}
         <div class="step">
-          <ServicePicker {services} bind:selected_service_id={booking.service_id} />
+          <ServicePicker services={data.services} bind:selected_service_id={booking.service_id} />
 
           <div class="step__actions">
             <Button
@@ -378,13 +382,13 @@
 
       {#if step === 'datetime'}
         <div class="step">
-          {#if barber_id && booking.service_id}
+          {#if data.barber_id && booking.service_id}
             <DatePicker
-              {barber_id}
+              barber_id={data.barber_id}
               service_id={booking.service_id}
-              booking_window_days={shop.booking_window_days}
-              timezone={shop.timezone}
-              shopId={shop.id}
+              booking_window_days={data.shop.booking_window_days}
+              timezone={data.shop.timezone}
+              shopId={data.shop.id}
               waitlistEnabled={data.waitlistEnabled}
               isLoggedIn={data.user !== null}
               customerWaitlistEntries={data.customerWaitlistEntries}
@@ -439,13 +443,13 @@
       {#if step === 'confirmation'}
         <div class="step">
           {#if booking.customer && booking.service_id && booking.start_at}
-            {@const selectedService = services.find(s => s.id === booking.service_id)}
+            {@const selectedService = data.services.find(s => s.id === booking.service_id)}
             {#if selectedService}
               <BookingSummary
-                shop_name={shop.name}
+                shop_name={data.shop.name}
                 service={selectedService}
                 start_at={booking.start_at}
-                timezone={shop.timezone}
+                timezone={data.shop.timezone}
                 customer={booking.customer}
                 {appliedDiscount}
                 {appliedLoyaltyReward}
@@ -470,7 +474,7 @@
           {#each data.promoImages as promoImage (promoImage.id)}
             <img
               src={promoImage.image_url}
-              alt="{shop.name} work sample"
+              alt="{data.shop.name} work sample"
               loading="lazy"
               decoding="async"
               class="booking-page__gallery-image"

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import Modal from '$lib/components/ui/Modal.svelte'
   import type { PageData } from './$types'
 
@@ -18,7 +19,7 @@
 <div class="promo-page">
   <header class="promo-page__header">
     <h1>Promo images</h1>
-    <a href="/admin/promo-images/new" class="add-btn">Add image</a>
+    <a href={resolve('/admin/promo-images/new')} class="add-btn">Add image</a>
   </header>
 
   <p class="promo-page__hint">Up to 10 active images shown on your public booking page. Reorder, deactivate or delete below.</p>

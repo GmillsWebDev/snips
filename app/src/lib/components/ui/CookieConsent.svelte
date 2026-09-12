@@ -108,7 +108,9 @@
     try {
       const raw = localStorage.getItem(STORAGE_KEY)
       if (raw) consent = JSON.parse(raw) as Consent
-    } catch {}
+    } catch {
+      // Corrupt/unparseable stored value — fall back to whatever `consent` already holds and show the banner anyway.
+    }
     show = true
   }
 

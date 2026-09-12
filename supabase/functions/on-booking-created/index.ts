@@ -2,8 +2,17 @@ import { createAdminClient } from "../_shared/supabase.ts";
 import { sendEmail } from "../_shared/sendEmail.ts";
 import { bookingConfirmation, getSubject as getConfirmationSubject } from "../_templates/bookingConfirmation.ts";
 import { captureError } from "../_shared/sentry.ts";
+import { verifyWebhookSecret } from "../_shared/verifyWebhookSecret.ts";
+import { escapeHtml } from "../_shared/escapeHtml.ts";
 
 Deno.serve(async (req) => {
+  if (!verifyWebhookSecret(req)) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
   try {
     const payload = await req.json();
     const booking = payload.record;
@@ -32,7 +41,9 @@ Deno.serve(async (req) => {
 
     if (error) throw error;
 
-    const customerName = `${fullBooking.customer.first_name} ${fullBooking.customer.last_name}`;
+    const customerName = escapeHtml(`${fullBooking.customer.first_name} ${fullBooking.customer.last_name}`);
+    const shopName = escapeHtml(fullBooking.shop.name);
+    const serviceName = escapeHtml(fullBooking.service.name);
 
     const appointmentDate = new Date(fullBooking.start_at).toLocaleString("en-GB", {
       timeZone: "Europe/London",
@@ -71,11 +82,11 @@ Deno.serve(async (req) => {
       if (prefs?.email_confirmations !== false) {
         const sendResult = await sendEmail({
           to: fullBooking.customer.email,
-          subject: getConfirmationSubject({ shopName: fullBooking.shop.name }),
+          subject: getConfirmationSubject({ shopName }),
           html: bookingConfirmation({
-            shopName: fullBooking.shop.name,
+            shopName,
             customerName,
-            serviceName: fullBooking.service.name,
+            serviceName,
             appointmentDate,
             colorPrimary,
             colorOnPrimary,
@@ -107,8 +118,8 @@ Deno.serve(async (req) => {
         if (ownerUser?.user?.email) {
           await sendEmail({
             to: ownerUser.user.email,
-            subject: `New booking request — ${fullBooking.shop.name}`,
-            html: `<p><strong>${customerName}</strong> has requested a booking.</p><p>Service: ${fullBooking.service.name}</p><p>Date: ${appointmentDate}</p><p>Log in to your dashboard to accept or reject.</p>`,
+            subject: `New booking request — ${shopName}`,
+            html: `<p><strong>${customerName}</strong> has requested a booking.</p><p>Service: ${serviceName}</p><p>Date: ${appointmentDate}</p><p>Log in to your dashboard to accept or reject.</p>`,
           });
         }
       } catch (err) {

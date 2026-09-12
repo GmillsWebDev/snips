@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
+
   let {
     consent = $bindable(),
     isLoggedIn = false,
@@ -18,7 +20,7 @@
   <p class="cookie-consent__text">
     We use cookies for <strong>site analytics</strong> and <strong>product diagnostics</strong> to
     help us understand usage and improve the product. You can choose which of these run on this
-    site — see our <a href="/cookie-policy">cookie policy</a> for details.
+    site — see our <a href={resolve('/cookie-policy')}>cookie policy</a> for details.
     {#if isLoggedIn}
       You can update this anytime under Account Settings.
     {:else}

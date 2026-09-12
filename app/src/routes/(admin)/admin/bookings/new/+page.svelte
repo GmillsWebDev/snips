@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { enhance } from '$app/forms'
   import CustomerPicker from '$lib/components/admin/CustomerPicker.svelte'
   import Button from '$lib/components/ui/Button.svelte'
@@ -7,6 +8,10 @@
 
   let { data, form }: { data: PageData; form: ActionData } = $props()
 
+  // The $effect below re-syncs this whenever data.agendaDate changes (e.g. onDateChange
+  // navigating to a new ?date= query, same route, no remount), so the initializer only
+  // supplies the very first render's value.
+  // svelte-ignore state_referenced_locally
   let selectedDate = $state(data.agendaDate)
   let hour = $state('')
   let minute = $state('')
@@ -28,13 +33,13 @@
 
   function onDateChange(value: string) {
     selectedDate = value
-    goto(`?date=${value}`, { keepFocus: true, noScroll: true })
+    goto(resolve(`/admin/bookings/new?date=${value}`), { keepFocus: true, noScroll: true })
   }
 </script>
 
 <div class="new-booking-page">
   <header class="new-booking-page__header">
-    <a href="/admin/bookings" class="back-link">← Back to bookings</a>
+    <a href={resolve('/admin/bookings')} class="back-link">← Back to bookings</a>
     <h1>New booking</h1>
   </header>
 

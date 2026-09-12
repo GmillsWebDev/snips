@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { sendEmail } from "./sendEmail.ts";
 import { waitlistNotification, getSubject } from "../_templates/waitlistNotification.ts";
+import { escapeHtml } from "./escapeHtml.ts";
 
 type ShopRow = { slug: string; name: string };
 
@@ -37,8 +38,8 @@ async function notifyEntry(
 ): Promise<void> {
   if (!entry.customers) return;
 
-  const customerName = `${entry.customers.first_name} ${entry.customers.last_name}`;
-  const serviceName = entry.services?.name ?? "";
+  const customerName = escapeHtml(`${entry.customers.first_name} ${entry.customers.last_name}`);
+  const serviceName = escapeHtml(entry.services?.name ?? "");
 
   const { id: resendMessageId } = await sendEmail({
     to: entry.customers.email,
@@ -169,7 +170,7 @@ export async function notifyWaitlist({
     const siteUrl = Deno.env.get("SITE_URL") ?? "https://jottem.co.uk";
     const appointmentDate = formatAppointmentDate(cancelledDate);
     const emailParamsFor = (serviceId: string) => ({
-      shopName: shop.name,
+      shopName: escapeHtml(shop.name),
       appointmentDate,
       colorPrimary,
       colorOnPrimary,

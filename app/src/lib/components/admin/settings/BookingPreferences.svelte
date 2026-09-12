@@ -18,6 +18,10 @@
     form?: BookingPreferencesForm | null
   } = $props()
 
+  // The $effect below re-syncs this on every change to preferences.auto_accept (e.g.
+  // after a same-route form-action revalidation), so the initializer only ever
+  // supplies the value for the very first render.
+  // svelte-ignore state_referenced_locally
   let autoAccept = $state(preferences.auto_accept)
   let submitting = $state(false)
   let open = $derived(!!form?.errors)
@@ -217,10 +221,10 @@
       outline: none;
       border-color: var(--color-primary);
     }
+  }
 
-    &--error {
-      border-color: var(--color-rejected-text);
-    }
+  .number-input--error {
+    border-color: var(--color-rejected-text);
   }
 
   .field-error {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { page } from '$app/stores'
   import Toast from '$lib/components/ui/Toast.svelte'
   import BookingPreferences from '$lib/components/admin/settings/BookingPreferences.svelte'
@@ -18,7 +19,7 @@
   $effect(() => {
     if ($page.url.searchParams.get('saved') !== '1') return
     showToast = true
-    goto('/admin/settings', { replaceState: true })
+    goto(resolve('/admin/settings'), { replaceState: true })
   })
 
   $effect(() => {

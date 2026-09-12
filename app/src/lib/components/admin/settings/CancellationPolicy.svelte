@@ -24,9 +24,14 @@
     form?: CancellationPolicyForm | null
   } = $props()
 
+  // The $effect below re-syncs both of these on every change to `preferences`/`form`
+  // (e.g. after a same-route form-action revalidation), so the initializers only ever
+  // supply the value for the very first render.
+  // svelte-ignore state_referenced_locally
   let policyEnabled = $state(preferences.cancellation_policy_enabled)
   let submitting = $state(false)
   let open = $derived(!!form?.cancellationErrors)
+  // svelte-ignore state_referenced_locally
   let wordingValue = $state(form?.cancellationValues?.wording ?? (preferences.cancellation_policy_wording ?? ''))
 
   $effect(() => {
@@ -255,10 +260,10 @@
       outline: none;
       border-color: var(--color-primary);
     }
+  }
 
-    &--error {
-      border-color: var(--color-rejected-text);
-    }
+  .number-input--error {
+    border-color: var(--color-rejected-text);
   }
 
   .char-counter {
@@ -289,10 +294,10 @@
       outline: none;
       border-color: var(--color-primary);
     }
+  }
 
-    &--error {
-      border-color: var(--color-rejected-text);
-    }
+  .policy-textarea--error {
+    border-color: var(--color-rejected-text);
   }
 
   .field-error {

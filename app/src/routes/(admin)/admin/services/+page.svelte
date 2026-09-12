@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import Modal from '$lib/components/ui/Modal.svelte'
   import Toast from '$lib/components/ui/Toast.svelte'
   import type { PageData } from './$types'
@@ -49,10 +50,10 @@
     <h1>Services</h1>
     <div class="services-page__actions">
       <a
-        href={data.showDeleted ? '/admin/services' : '/admin/services?showDeleted=true'}
+        href={data.showDeleted ? resolve('/admin/services') : resolve('/admin/services?showDeleted=true')}
         class="toggle-deleted"
       >{data.showDeleted ? 'Hide deleted' : 'Show deleted'}</a>
-      <a href="/admin/services/new" class="add-btn">Add service</a>
+      <a href={resolve('/admin/services/new')} class="add-btn">Add service</a>
     </div>
   </header>
 
@@ -146,7 +147,7 @@
                     <button type="submit" class="action-btn">Restore</button>
                   </form>
                 {:else}
-                  <a href="/admin/services/{service.id}/edit" class="action-btn">Edit</a>
+                  <a href={resolve('/(admin)/admin/services/[id]/edit', { id: service.id })} class="action-btn">Edit</a>
                   <button
                     type="button"
                     class="action-btn action-btn--danger"

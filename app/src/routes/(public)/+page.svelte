@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import Footer from '$lib/components/landing/Footer.svelte'
 </script>
 
@@ -19,7 +20,7 @@
   <header class="topbar">
     <div class="topbar__container container">
       <span class="topbar__brand">Jottem</span>
-      <a href="/login" class="topbar__signin">Sign in</a>
+      <a href={resolve('/login')} class="topbar__signin">Sign in</a>
     </div>
   </header>
 

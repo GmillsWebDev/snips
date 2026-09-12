@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
+  import { resolve } from '$app/paths'
   import Badge from '$lib/components/ui/Badge.svelte'
   import type { PageData } from './$types'
 
@@ -56,7 +57,7 @@
 <div class="dashboard">
   <header class="dashboard__header">
     <h1>Your Bookings</h1>
-    <a href="/account" class="dashboard__account-link">Account settings</a>
+    <a href={resolve('/account')} class="dashboard__account-link">Account settings</a>
   </header>
 
   <div class="tab-group" role="tablist">
@@ -108,7 +109,7 @@
             <div class="waitlist-row__actions">
               {#if entry.status === 'notified' && entry.shopSlug}
                 <a
-                  href="/book/{entry.shopSlug}?date={entry.requestedDateRaw}&service={entry.serviceId}"
+                  href="{resolve('/(public)/book/[slug]', { slug: entry.shopSlug })}?date={entry.requestedDateRaw}&service={entry.serviceId}"
                   class="waitlist-row__book-now"
                 >
                   Book now
@@ -141,7 +142,7 @@
     {#if data.upcomingBookings.length === 0}
       <div class="empty">
         <p class="empty__message">You have no upcoming bookings.</p>
-        <a href="/book/{bookSlug}" class="empty__cta">Book an appointment</a>
+        <a href={resolve('/(public)/book/[slug]', { slug: bookSlug })} class="empty__cta">Book an appointment</a>
       </div>
     {:else}
       <ul class="bookings">
@@ -170,7 +171,7 @@
             </div>
 
             <div class="booking-card__footer">
-              <a href="/booking/{booking.id}" class="booking-card__link">View details &rarr;</a>
+              <a href={resolve('/(customer)/booking/[id]', { id: booking.id })} class="booking-card__link">View details &rarr;</a>
             </div>
           </li>
         {/each}
@@ -203,9 +204,9 @@
             </span>
 
             <div class="booking-card__footer">
-              <a href="/booking/{booking.id}" class="booking-card__link">View details &rarr;</a>
+              <a href={resolve('/(customer)/booking/[id]', { id: booking.id })} class="booking-card__link">View details &rarr;</a>
               {#if booking.status === 'completed' && !booking.hasReview}
-                <a href="/booking/{booking.id}/review" class="booking-card__review-link">
+                <a href={resolve('/(customer)/booking/[id]/review', { id: booking.id })} class="booking-card__review-link">
                   Leave a review
                 </a>
               {/if}

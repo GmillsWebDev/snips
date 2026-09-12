@@ -11,6 +11,7 @@
   }
 
   let {
+    // eslint-disable-next-line no-useless-assignment -- the null default is real: it's the fallback for unbound usage, even though this component always binds it in practice and never reads it back itself
     customer = $bindable<CustomerDetails | null>(null),
     onloginredirect,
     prefill = null,
@@ -20,9 +21,17 @@
     prefill?: { first_name: string; last_name: string; email: string } | null
   } = $props()
 
+  // These four deliberately seed a one-time starting state from `prefill`, not a value
+  // that should stay synced — the user freely edits first_name/last_name/email from
+  // here (and can toggle showForm manually via the button below), so an effect that
+  // re-applied `prefill` on every change would clobber whatever they've typed.
+  // svelte-ignore state_referenced_locally
   let showForm = $state(!!prefill)
+  // svelte-ignore state_referenced_locally
   let first_name = $state(prefill?.first_name ?? '')
+  // svelte-ignore state_referenced_locally
   let last_name = $state(prefill?.last_name ?? '')
+  // svelte-ignore state_referenced_locally
   let email = $state(prefill?.email ?? '')
   let phone = $state('')
   let touched = $state({ first_name: false, last_name: false, email: false, phone: false })
@@ -95,7 +104,6 @@
       <button class="login-prompt__link" onclick={onloginredirect}>Log in</button>
     </p>
   {/if}
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div class="guest-form" onfocusout={handleFocusOut} role="group" aria-label="Guest details">
     <div class="name-row">
       <Input name="first_name" label="First name" bind:value={first_name} placeholder="Jane" required error={fieldErrors.first_name} />

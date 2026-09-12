@@ -40,6 +40,10 @@
   const todayStr = toDateStr(new Date())
   const todayYear = new Date().getFullYear()
   const todayMonthIndex = new Date().getMonth()
+  // This booking flow never revalidates or navigates between two different shop slugs
+  // within one mounted instance of this component, so booking_window_days can't
+  // actually change during its lifetime.
+  // svelte-ignore state_referenced_locally
   const maxDateStr = toDateStr(new Date(noon(todayStr).getTime() + booking_window_days * 86_400_000))
 
   let windowStart = $state(noon(todayStr))
@@ -88,6 +92,7 @@
   let stripDates = $derived.by(() => {
     const out: string[] = []
     for (let i = 0; i < 7; i++) {
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, discarded after this loop iteration; never stored as reactive state
       const d = new Date(windowStart)
       d.setDate(d.getDate() + i)
       out.push(toDateStr(d))
@@ -100,6 +105,7 @@
   let allDates = $derived.by(() => {
     const out: string[] = []
     for (let i = 0; i <= booking_window_days; i++) {
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, discarded after this loop iteration; never stored as reactive state
       const d = new Date(noon(todayStr))
       d.setDate(d.getDate() + i)
       out.push(toDateStr(d))
@@ -111,6 +117,7 @@
 
   let canGoPrev = $derived(toDateStr(windowStart) > todayStr)
   let canGoNext = $derived.by(() => {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, discarded within this derivation; never stored as reactive state
     const d = new Date(windowStart)
     d.setDate(d.getDate() + 7)
     return toDateStr(d) <= maxDateStr
@@ -182,6 +189,9 @@
   // Dates already on the waitlist (for this service) before this component
   // mounted, vs. ones joined during this session — kept separate so the
   // "already on the waitlist" and "you just joined" messages read correctly.
+  // Deliberately a one-time snapshot, not a value that should track
+  // customerWaitlistEntries live (see comment above).
+  // svelte-ignore state_referenced_locally
   const priorWaitlistDates = new Set(
     customerWaitlistEntries.filter(e => e.service_id === service_id).map(e => e.requested_date)
   )
@@ -233,10 +243,12 @@
   }
 
   function prevWeek() {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local; the result (not this object) is what gets assigned to windowStart
     const d = new Date(windowStart); d.setDate(d.getDate() - 7)
     windowStart = toDateStr(d) >= todayStr ? d : noon(todayStr)
   }
   function nextWeek() {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local; the result (not this object) is what gets assigned to windowStart
     const d = new Date(windowStart); d.setDate(d.getDate() + 7); windowStart = d
   }
   function prevMonth() { if (monthMonth === 0) { monthYear--; monthMonth = 11 } else monthMonth-- }
@@ -312,8 +324,7 @@
 </div>
 
 {#if showMonth}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="month-backdrop" onclick={() => (showMonth = false)}></div>
+  <div class="month-backdrop" role="presentation" onclick={() => (showMonth = false)}></div>
 
   <div class="month-panel" role="dialog" aria-modal="true" aria-label="Monthly calendar">
     <div class="month-panel__header">
@@ -331,11 +342,11 @@
     </div>
 
     <div class="month-grid">
-      {#each ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as hdr}
+      {#each ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as hdr (hdr)}
         <span class="month-grid__hdr">{hdr}</span>
       {/each}
-      {#each monthGrid as week}
-        {#each week as cell}
+      {#each monthGrid as week, weekIndex (weekIndex)}
+        {#each week as cell, cellIndex (cellIndex)}
           {#if cell}
             {@const oor = outOfRange(cell)}
             {@const status = availability[cell]}
