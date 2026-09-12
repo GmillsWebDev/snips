@@ -201,12 +201,8 @@
   <input type="hidden" name="email"      value={customer.email} />
   <input type="hidden" name="phone"      value={customer.phone} />
   <input type="hidden" name="is_guest"   value={String(customer.is_guest)} />
-  {#if customer.customer_id}
-    <input type="hidden" name="customer_id" value={customer.customer_id} />
-  {/if}
   {#if appliedDiscount}
     <input type="hidden" name="discount_code_id" value={appliedDiscount.discountCodeId} />
-    <input type="hidden" name="discount_amount_pence" value={appliedDiscount.discountAmountPence} />
   {/if}
   {#if appliedLoyaltyReward}
     <input type="hidden" name="loyalty_tier_id" value={appliedLoyaltyReward.tierId} />

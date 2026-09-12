@@ -12,7 +12,7 @@
   // svelte-ignore state_referenced_locally
   const service  = data.booking.services as unknown as { name: string; duration_minutes: number; price_pence: number }
   // svelte-ignore state_referenced_locally
-  const customer = data.booking.customers as unknown as { first_name: string; last_name: string; email: string; phone: string }
+  const customer = data.booking.customers as unknown as { first_name: string; last_name: string }
 
   function formatDateTime(iso: string, tz: string): string {
     return new Intl.DateTimeFormat('en-GB', {
@@ -48,7 +48,7 @@
     <div class="confirm-page__icon" aria-hidden="true">✓</div>
     <h1 class="confirm-page__title">You're booked in!</h1>
     <p class="confirm-page__subtitle">
-      A confirmation has been sent to <strong>{customer.email}</strong>.
+      A confirmation email has been sent to you.
     </p>
 
     <div class="summary">
@@ -84,14 +84,6 @@
           <div class="summary__row">
             <dt>Name</dt>
             <dd>{customer.first_name} {customer.last_name}</dd>
-          </div>
-          <div class="summary__row">
-            <dt>Email</dt>
-            <dd>{customer.email}</dd>
-          </div>
-          <div class="summary__row">
-            <dt>Phone</dt>
-            <dd>{customer.phone}</dd>
           </div>
         </dl>
       </div>

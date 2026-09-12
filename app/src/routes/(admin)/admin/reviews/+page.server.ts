@@ -1,5 +1,6 @@
 import { fail } from '@sveltejs/kit'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
+import { getRole } from '$lib/server/getRole'
 import type { PageServerLoad, Actions } from './$types'
 
 export const load: PageServerLoad = async ({ parent }) => {
@@ -50,7 +51,17 @@ export const load: PageServerLoad = async ({ parent }) => {
 }
 
 export const actions: Actions = {
-  toggleVisibility: async ({ request }) => {
+  toggleVisibility: async ({ request, locals }) => {
+    // Unlike every other admin action in this codebase, this one previously
+    // had no getRole() check and no shop scoping at all — any authenticated
+    // owner/staff of ANY shop could toggle ANY review's visibility platform-
+    // wide (see securityTest.md M1).
+    const { user } = await locals.safeGetSession()
+    if (!user) return fail(403, { message: 'Not authenticated' })
+
+    const role = await getRole(locals.supabase, user.id)
+    if (!role) return fail(403, { message: 'Not authorized' })
+
     const form = await request.formData()
     const reviewId = form.get('reviewId') as string | null
     const currentVisibility = form.get('currentVisibility') as string | null
@@ -60,6 +71,18 @@ export const actions: Actions = {
     const newVisibility = currentVisibility !== 'true'
 
     const admin = createSupabaseAdminClient()
+
+    // Confirm the review belongs to this admin's own shop before touching it.
+    const { data: review, error: fetchErr } = await admin
+      .from('reviews')
+      .select('id, bookings ( shop_id )')
+      .eq('id', reviewId)
+      .maybeSingle()
+
+    if (fetchErr) return fail(500, { message: 'Failed to verify review.' })
+    const reviewShopId = (review?.bookings as unknown as { shop_id: string } | null)?.shop_id
+    if (!review || reviewShopId !== role.shop_id) return fail(404, { message: 'Review not found.' })
+
     const { error } = await admin
       .from('reviews')
       .update({ is_visible: newVisibility })

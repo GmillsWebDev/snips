@@ -1,12 +1,13 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
-  import { Input, Button } from '$lib/components/ui'
+  import { Input, Button, Turnstile } from '$lib/components/ui'
   import Footer from '$lib/components/layout/Footer.svelte'
   import type { ActionData, PageData } from './$types'
 
   let { data, form }: { data: PageData, form: ActionData } = $props()
   let loading = $state(false)
+  let turnstileToken = $state('')
 </script>
 
 <svelte:head>
@@ -40,6 +41,10 @@
           loading = true
           return async ({ update }) => {
             loading = false
+            // Turnstile tokens are single-use — clear it so a failed submit can't
+            // silently retry with the already-consumed token before the widget
+            // (remounted below via {#key form}) has issued a fresh one.
+            turnstileToken = ''
             await update()
           }
         }}
@@ -53,7 +58,13 @@
           placeholder="you@example.com"
         />
 
-        <Button type="submit" {loading}>
+        {#if data.turnstileEnabled}
+          {#key form}
+            <Turnstile siteKey={data.turnstileSiteKey} bind:token={turnstileToken} />
+          {/key}
+        {/if}
+
+        <Button type="submit" {loading} disabled={loading || (data.turnstileEnabled && !turnstileToken)}>
           Send reset link
         </Button>
       </form>
