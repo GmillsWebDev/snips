@@ -3,11 +3,17 @@
   import { resolve } from '$app/paths'
   import { Input, Button, Turnstile } from '$lib/components/ui'
   import Footer from '$lib/components/layout/Footer.svelte'
+  import { yearsAgoDateStr } from '$lib/utils/localDate'
   import type { ActionData, PageData } from './$types'
 
   let { data, form }: { data: PageData, form: ActionData } = $props()
   let loading = $state(false)
   let turnstileToken = $state('')
+
+  // Native date-input hint only — the real minimum-age gate is enforced
+  // server-side in +page.server.ts, since a max attribute is trivially
+  // bypassed by a forged POST.
+  const maxDob = yearsAgoDateStr(16)
 </script>
 
 <svelte:head>
@@ -45,6 +51,7 @@
       }}
       class="auth-card__form"
     >
+      <h2 class="auth-card__section">Name</h2>
       <Input
         name="first_name"
         label="First name"
@@ -59,6 +66,7 @@
         placeholder="Smith"
         />
 
+      <h2 class="auth-card__section">Contact details</h2>
       <Input
         name="email"
         label="Email"
@@ -67,6 +75,15 @@
         placeholder="you@example.com"
       />
 
+      <Input
+        name="phone"
+        label="Phone number"
+        type="tel"
+        required
+        placeholder="07700 900123"
+      />
+
+      <h2 class="auth-card__section">Security</h2>
       <Input
         name="password"
         label="Password"
@@ -81,6 +98,42 @@
         type="password"
         required
         placeholder="••••••••"
+      />
+
+      <h2 class="auth-card__section">Personal information</h2>
+      <Input
+        name="date_of_birth"
+        label="Date of birth"
+        type="date"
+        required
+        max={maxDob}
+      />
+
+      <Input
+        name="address_line1"
+        label="Address line 1"
+        required
+        placeholder="123 High Street"
+      />
+
+      <Input
+        name="address_line2"
+        label="Address line 2"
+        placeholder="Optional"
+      />
+
+      <Input
+        name="town_city"
+        label="Town / City"
+        required
+        placeholder="London"
+      />
+
+      <Input
+        name="postcode"
+        label="Postcode"
+        required
+        placeholder="SW1A 1AA"
       />
 
       {#if data.turnstileEnabled}
@@ -113,4 +166,19 @@
     display: flex;
     justify-content: center;
    }
+  .auth-card__section {
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    color: var(--color-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin: var(--space-4) 0 0;
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--color-border);
+  }
+  .auth-card__section:first-of-type {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+  }
 </style>

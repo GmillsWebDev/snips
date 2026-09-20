@@ -18,11 +18,11 @@
   }: {
     customer?: CustomerDetails | null
     onloginredirect: () => void
-    prefill?: { first_name: string; last_name: string; email: string } | null
+    prefill?: { first_name: string; last_name: string; email: string; phone?: string } | null
   } = $props()
 
   // These four deliberately seed a one-time starting state from `prefill`, not a value
-  // that should stay synced — the user freely edits first_name/last_name/email from
+  // that should stay synced — the user freely edits first_name/last_name/email/phone from
   // here (and can toggle showForm manually via the button below), so an effect that
   // re-applied `prefill` on every change would clobber whatever they've typed.
   // svelte-ignore state_referenced_locally
@@ -33,7 +33,8 @@
   let last_name = $state(prefill?.last_name ?? '')
   // svelte-ignore state_referenced_locally
   let email = $state(prefill?.email ?? '')
-  let phone = $state('')
+  // svelte-ignore state_referenced_locally
+  let phone = $state(prefill?.phone ?? '')
   let touched = $state({ first_name: false, last_name: false, email: false, phone: false })
 
   function validateEmail(v: string): boolean {

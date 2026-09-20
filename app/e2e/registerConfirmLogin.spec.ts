@@ -25,15 +25,24 @@ test('a new user can register, confirm via their emailed link, and log in', asyn
 
   try {
     await page.goto('/register')
+    // The extra date-of-birth/address fields push "Create account" down near
+    // the bottom of the viewport, where the fixed-position cookie-consent
+    // banner sits — dismiss it first so it doesn't intercept the click.
+    await page.getByRole('button', { name: 'Accept all' }).click()
     await page.getByLabel('First name').fill('Playwright')
     await page.getByLabel('Last name').fill('Register')
     await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Phone number').fill('07700900123')
     // Required-field labels render with a trailing " *" (e.g. "Password *"),
     // so a plain getByLabel('Password') substring-matches both this field
     // and "Confirm password *" — a strict-mode violation. Anchor on the
     // start of the label instead of hardcoding the exact "*" formatting.
     await page.getByLabel(/^Password/).fill(password)
     await page.getByLabel('Confirm password').fill(password)
+    await page.getByLabel('Date of birth').fill('2000-01-01')
+    await page.getByLabel('Address line 1').fill('123 Test Street')
+    await page.getByLabel(/^Town/).fill('Testville')
+    await page.getByLabel('Postcode').fill('AB1 2CD')
     await page.getByRole('button', { name: 'Create account' }).click()
 
     await expect(page).toHaveURL(/\/register\/confirm/)

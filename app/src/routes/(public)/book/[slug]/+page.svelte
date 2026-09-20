@@ -448,6 +448,7 @@
               first_name: data.user.user_metadata?.first_name ?? '',
               last_name:  data.user.user_metadata?.last_name  ?? '',
               email:      data.user.email ?? '',
+              phone:      data.customerProfilePhone ?? '',
             } : null}
           />
 

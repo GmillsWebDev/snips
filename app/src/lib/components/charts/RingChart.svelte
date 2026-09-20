@@ -1,5 +1,6 @@
 <script lang="ts">
   import { afterNavigate } from '$app/navigation'
+  import type { Plugin } from 'chart.js'
 
   export type RingSegment = {
     label: string
@@ -44,10 +45,10 @@
 
     const tick = '#71717a'
 
-    const centerTextPlugin = showTotal ? {
+    const centerTextPlugin: Plugin<'doughnut'> | null = showTotal ? {
       id: 'centerText',
-      beforeDraw(c: { config: { type: string }; data: { datasets: { data: number[] }[] }; ctx: CanvasRenderingContext2D; chartArea: { left: number; right: number; top: number; bottom: number } | null }) {
-        if (c.config.type !== 'doughnut' || !c.chartArea) return
+      beforeDraw(c) {
+        if (!c.chartArea) return
         const { ctx, chartArea } = c
         const cx = (chartArea.left + chartArea.right) / 2
         const cy = (chartArea.top + chartArea.bottom) / 2
@@ -62,7 +63,7 @@
       },
     } : null
 
-    chart = new Chart(canvas, {
+    chart = new Chart<'doughnut', number[], string>(canvas, {
       type: 'doughnut',
       data: {
         labels: segments.map(s => s.label),

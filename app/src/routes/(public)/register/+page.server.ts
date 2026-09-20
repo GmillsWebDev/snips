@@ -1,7 +1,19 @@
 
 import { redirect, fail } from '@sveltejs/kit'
 import { verifyTurnstile } from '$lib/server/verifyTurnstile'
+import { createSupabaseAdminClient } from '$lib/server/supabase'
 import type { Actions, PageServerLoad } from './$types'
+
+const MINIMUM_REGISTRATION_AGE = 16
+
+function calculateAge(dob: Date, today: Date): number {
+  let age = today.getFullYear() - dob.getFullYear()
+  const hasHadBirthdayThisYear =
+    today.getMonth() > dob.getMonth() ||
+    (today.getMonth() === dob.getMonth() && today.getDate() >= dob.getDate())
+  if (!hasHadBirthdayThisYear) age--
+  return age
+}
 
 // Load function to check if user is already authenticated
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -21,11 +33,37 @@ export const actions: Actions = {
     const first_name = form.get('first_name') as string
     const last_name = form.get('last_name') as string
     const email = form.get('email') as string
+    const phone = form.get('phone') as string
     const password = form.get('password') as string
     const confirm = form.get('confirm') as string
+    const date_of_birth = form.get('date_of_birth') as string
+    const address_line1 = form.get('address_line1') as string
+    const address_line2 = (form.get('address_line2') as string) || null
+    const town_city = form.get('town_city') as string
+    const postcode = form.get('postcode') as string
 
-    if (!first_name || !last_name || !email || !password) {
-    return fail(400, { error: 'All fields are required' })
+    if (
+      !first_name ||
+      !last_name ||
+      !email ||
+      !phone ||
+      !password ||
+      !date_of_birth ||
+      !address_line1 ||
+      !town_city ||
+      !postcode
+    ) {
+      return fail(400, { error: 'All fields are required' })
+    }
+
+    const dob = new Date(date_of_birth)
+    const today = new Date()
+    if (Number.isNaN(dob.getTime()) || dob > today) {
+      return fail(400, { error: 'Please enter a valid date of birth' })
+    }
+
+    if (calculateAge(dob, today) < MINIMUM_REGISTRATION_AGE) {
+      return fail(400, { error: `You must be at least ${MINIMUM_REGISTRATION_AGE} years old to register` })
     }
 
     // Check if passwords match
@@ -44,7 +82,7 @@ export const actions: Actions = {
     }
 
     // Attempt to register the user with Supabase
-    const { error } = await locals.supabase.auth.signUp({
+    const { data, error } = await locals.supabase.auth.signUp({
       email,
       password,
       options: {
@@ -56,6 +94,23 @@ export const actions: Actions = {
     // Handle registration errors
     if (error) {
       return fail(400, { error: error.message })
+    }
+
+    // customer_profiles is RLS-scoped to auth.uid(), but signUp() doesn't
+    // establish a session until the email is confirmed — insert via the
+    // admin client rather than locals.supabase.
+    if (data.user) {
+      const admin = createSupabaseAdminClient()
+      const { error: profileError } = await admin.from('customer_profiles').insert({
+        user_id: data.user.id,
+        phone,
+        date_of_birth,
+        address_line1,
+        address_line2,
+        town_city,
+        postcode
+      })
+      if (profileError) throw profileError
     }
 
     // Registration successful, redirect to confirmation page

@@ -221,7 +221,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
   const admin = createSupabaseAdminClient()
 
-  const [servicesResult, barberResult, prefsResult, tiersResult, customerResult, brandingResult, promoImagesResult] = await Promise.all([
+  const [servicesResult, barberResult, prefsResult, tiersResult, customerResult, brandingResult, promoImagesResult, profileResult] = await Promise.all([
     locals.supabase
       .from('services')
       .select('id, name, description, duration_minutes, price_pence')
@@ -266,6 +266,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
       .eq('shop_id', shopRaw.id)
       .eq('is_active', true)
       .order('display_order', { ascending: true }),
+    user
+      ? admin.from('customer_profiles').select('phone').eq('user_id', user.id).maybeSingle()
+      : Promise.resolve({ data: null }),
   ])
 
   if (servicesResult.error) throw servicesResult.error
@@ -304,6 +307,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     promoImages: promoImagesResult.data ?? [],
     waitlistEnabled,
     customerWaitlistEntries,
+    customerProfilePhone: profileResult.data?.phone ?? null,
     cancellationPolicy: {
       enabled: prefsResult.data?.cancellation_policy_enabled ?? false,
       chargeHours: prefsResult.data?.cancellation_charge_hours ?? 24,
@@ -550,12 +554,17 @@ export const actions: Actions = {
       customerId = existingCustomer.id
     } else {
       if (!user.email) return fail(400, { message: 'Could not find your account details.' })
+      const { data: profile } = await admin
+        .from('customer_profiles')
+        .select('phone')
+        .eq('user_id', user.id)
+        .maybeSingle()
       customerId = await resolveCustomer(admin, {
         shopId,
         email: user.email,
         firstName: String(user.user_metadata?.first_name ?? ''),
         lastName: String(user.user_metadata?.last_name ?? ''),
-        phone: '',
+        phone: profile?.phone ?? '',
         isGuest: false,
         userId: user.id,
       })

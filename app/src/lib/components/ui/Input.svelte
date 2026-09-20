@@ -9,6 +9,8 @@
     required = false,
     disabled = false,
     readonly = false,
+    min = undefined,
+    max = undefined,
   }: {
     label?: string
     name: string
@@ -19,6 +21,8 @@
     required?: boolean
     disabled?: boolean
     readonly?: boolean
+    min?: string
+    max?: string
   } = $props()
 </script>
 
@@ -37,6 +41,8 @@
     {required}
     {disabled}
     {readonly}
+    {min}
+    {max}
     bind:value
     class="field__input {error ? 'field__input--error' : ''}"
   />

@@ -10,3 +10,14 @@ export function toLocalDateStr(d: Date): string {
   const day = String(d.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
 }
+
+// Today minus N years, as a local YYYY-MM-DD string — e.g. for a date
+// input's `max` attribute enforcing a minimum age. Kept in a plain .ts
+// file rather than a .svelte component so mutable Date usage doesn't trip
+// svelte/prefer-svelte-reactivity, which fires on any Date object touched
+// directly inside a .svelte file's script.
+export function yearsAgoDateStr(years: number): string {
+  const d = new Date()
+  d.setFullYear(d.getFullYear() - years)
+  return toLocalDateStr(d)
+}
