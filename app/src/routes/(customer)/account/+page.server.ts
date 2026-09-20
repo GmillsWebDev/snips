@@ -19,6 +19,13 @@ export type CustomerProfile = {
   notificationPrefs: NotificationPrefs
 }
 
+export type HomeAddress = {
+  addressLine1: string
+  addressLine2: string
+  townCity: string
+  postcode: string
+}
+
 const DEFAULT_PREFS: NotificationPrefs = {
   emailConfirmations: true,
   emailReminders: true,
@@ -56,10 +63,17 @@ export const load: PageServerLoad = async ({ locals }) => {
 
   if (customerRows.length === 0) return redirect(303, '/dashboard')
 
-  const { data: customers, error: customerErr } = await admin
-    .from('customers')
-    .select(CUSTOMER_SELECT)
-    .in('id', customerRows.map(row => row.id))
+  const [{ data: customers, error: customerErr }, { data: profile }] = await Promise.all([
+    admin
+      .from('customers')
+      .select(CUSTOMER_SELECT)
+      .in('id', customerRows.map(row => row.id)),
+    admin
+      .from('customer_profiles')
+      .select('address_line1, address_line2, town_city, postcode')
+      .eq('user_id', user.id)
+      .maybeSingle(),
+  ])
 
   if (customerErr || !customers || customers.length === 0) return redirect(303, '/dashboard')
 
@@ -85,6 +99,16 @@ export const load: PageServerLoad = async ({ locals }) => {
         : DEFAULT_PREFS,
     } satisfies CustomerProfile,
     email: user.email ?? '',
+    // Empty fields, not a missing section, when this account pre-dates
+    // customer_profiles (registered before 2026-09-20) — updateAddress
+    // upserts, so filling this in creates the row on save. date_of_birth/
+    // phone are nullable precisely to allow that (see the migration).
+    address: {
+      addressLine1: profile?.address_line1 ?? '',
+      addressLine2: profile?.address_line2 ?? '',
+      townCity: profile?.town_city ?? '',
+      postcode: profile?.postcode ?? '',
+    } satisfies HomeAddress,
   }
 }
 
@@ -111,6 +135,32 @@ export const actions: Actions = {
     if (updateErr) return fail(500, { profileError: 'Failed to save changes. Please try again.' })
 
     return { profileSuccess: true }
+  },
+
+  updateAddress: async ({ request, locals }) => {
+    const { user } = await locals.safeGetSession()
+    if (!user) return fail(403, { addressError: 'Not authenticated' })
+
+    const form = await request.formData()
+    const address_line1 = (form.get('address_line1') as string | null)?.trim() ?? ''
+    const address_line2 = (form.get('address_line2') as string | null)?.trim() || null
+    const town_city     = (form.get('town_city')     as string | null)?.trim() ?? ''
+    const postcode      = (form.get('postcode')      as string | null)?.trim() ?? ''
+
+    if (!address_line1) return fail(400, { addressError: 'Address line 1 is required', address_line1, address_line2, town_city, postcode })
+    if (!town_city)     return fail(400, { addressError: 'Town / City is required', address_line1, address_line2, town_city, postcode })
+    if (!postcode)      return fail(400, { addressError: 'Postcode is required', address_line1, address_line2, town_city, postcode })
+
+    // Upsert — accounts that pre-date customer_profiles have no row yet, and
+    // date_of_birth/phone are nullable specifically so this can create one
+    // with just an address, rather than being permanently locked out of it.
+    const { error: upsertErr } = await locals.supabase
+      .from('customer_profiles')
+      .upsert({ user_id: user.id, address_line1, address_line2, town_city, postcode }, { onConflict: 'user_id' })
+
+    if (upsertErr) return fail(500, { addressError: 'Failed to save changes. Please try again.' })
+
+    return { addressSuccess: true }
   },
 
   updateNotifications: async ({ request, locals }) => {

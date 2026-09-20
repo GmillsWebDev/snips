@@ -20,6 +20,15 @@
   let phone     = $state(data.customer.phone)
 
   // svelte-ignore state_referenced_locally
+  let addressLine1 = $state(data.address?.addressLine1 ?? '')
+  // svelte-ignore state_referenced_locally
+  let addressLine2 = $state(data.address?.addressLine2 ?? '')
+  // svelte-ignore state_referenced_locally
+  let townCity      = $state(data.address?.townCity ?? '')
+  // svelte-ignore state_referenced_locally
+  let postcode      = $state(data.address?.postcode ?? '')
+
+  // svelte-ignore state_referenced_locally
   let emailConfirmations    = $state(data.customer.notificationPrefs.emailConfirmations)
   // svelte-ignore state_referenced_locally
   let emailReminders        = $state(data.customer.notificationPrefs.emailReminders)
@@ -33,12 +42,17 @@
   let smsReminders          = $state(data.customer.notificationPrefs.smsReminders)
 
   let profileSubmitting = $state(false)
+  let addressSubmitting = $state(false)
   let notifSubmitting   = $state(false)
 
   $effect(() => {
     firstName = data.customer.firstName
     lastName  = data.customer.lastName
     phone     = data.customer.phone
+    addressLine1 = data.address?.addressLine1 ?? ''
+    addressLine2 = data.address?.addressLine2 ?? ''
+    townCity     = data.address?.townCity ?? ''
+    postcode     = data.address?.postcode ?? ''
     emailConfirmations    = data.customer.notificationPrefs.emailConfirmations
     emailReminders        = data.customer.notificationPrefs.emailReminders
     whatsappConfirmations = data.customer.notificationPrefs.whatsappConfirmations
@@ -121,6 +135,70 @@
           loading={profileSubmitting}
         >
           {profileSubmitting ? 'Saving…' : 'Save changes'}
+        </Button>
+      </div>
+    </form>
+  </section>
+
+  <!-- ── Home address section ─────────────────────────── -->
+  <section class="card">
+    <h2 class="card__title">Home address</h2>
+    <p class="panel__subheading">Used to show you shops within range of home — never shared with service providers directly.</p>
+    <form
+      method="POST"
+      action="?/updateAddress"
+      use:enhance={() => {
+        addressSubmitting = true
+        return async ({ update }) => {
+          addressSubmitting = false
+          await update()
+        }
+      }}
+    >
+      <Input
+        label="Address line 1"
+        name="address_line1"
+        bind:value={addressLine1}
+        required
+        error={form?.addressError && !addressLine1 ? 'Required' : ''}
+      />
+      <Input
+        label="Address line 2"
+        name="address_line2"
+        bind:value={addressLine2}
+        placeholder="Optional"
+      />
+        <Input
+          label="Town / City"
+          name="town_city"
+          bind:value={townCity}
+          required
+          error={form?.addressError && !townCity ? 'Required' : ''}
+        />
+        <Input
+          label="Postcode"
+          name="postcode"
+          bind:value={postcode}
+          required
+          error={form?.addressError && !postcode ? 'Required' : ''}
+        />
+
+      {#if form?.addressError}
+        <p class="form-error" role="alert">{form.addressError}</p>
+      {/if}
+
+      {#if form?.addressSuccess}
+        <p class="form-success" role="status">Changes saved.</p>
+      {/if}
+
+      <div class="card__actions">
+        <Button
+          type="submit"
+          edges="soft"
+          disabled={addressSubmitting}
+          loading={addressSubmitting}
+        >
+          {addressSubmitting ? 'Saving…' : 'Save changes'}
         </Button>
       </div>
     </form>
