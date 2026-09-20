@@ -160,7 +160,14 @@ Deno.serve(async (req) => {
     // UTC ISO strings sort lexicographically by time, so a plain sort is correct.
     allSlots.sort();
 
-    return json({ slots: allSlots });
+    // Drop anything that's already started — a day's shift/booking/blocked-slot
+    // data has no concept of "now", so without this a same-day request returns
+    // slots from earlier today as if they were still bookable. A no-op for any
+    // future date, since every generated slot there is already after "now".
+    const nowMs = Date.now();
+    const futureSlots = allSlots.filter((iso) => DateTime.fromISO(iso).toMillis() > nowMs);
+
+    return json({ slots: futureSlots });
   } catch (err) {
     console.error(err);
     await captureError(err, { function: "get-available-slots" });

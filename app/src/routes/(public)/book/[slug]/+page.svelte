@@ -5,6 +5,7 @@
   import { page } from '$app/stores'
   import type { PageData } from './$types'
   import { createSupabaseBrowserClient } from '$lib/supabase'
+  import { toLocalDateStr } from '$lib/utils/localDate'
   import Button from '$lib/components/ui/Button.svelte'
   import ServicePicker from '$lib/components/booking/ServicePicker.svelte'
   import DatePicker from '$lib/components/booking/DatePicker.svelte'
@@ -46,6 +47,14 @@
   let step = $state<Step>('service')
   let booking = $state<BookingState>({ service_id: null, start_at: null, customer: null })
   let skipLoading = $state(false)
+  let datetimeError = $state<string | null>(null)
+  let invalidateDate = $state<string | null>(null)
+
+  // Clears the "that time has passed" error the moment a new slot is picked,
+  // rather than leaving it up until the next Next click re-validates.
+  $effect(() => {
+    if (booking.start_at) datetimeError = null
+  })
 
   // Which offer type is active: none / discount / loyalty
   let activeOfferType = $state<'none' | 'discount' | 'loyalty'>('none')
@@ -153,6 +162,20 @@
   }
 
   async function advanceFromDatetime() {
+    // Never trust that a selected slot is still valid by the time "Next" is
+    // clicked — the server re-validates this anyway (see +page.server.ts's
+    // resolveBookingContext), but catching it here means the customer sees
+    // the problem at the date/time step instead of after filling in their
+    // details, only to be bounced back from the confirmation page.
+    if (booking.start_at && new Date(booking.start_at).getTime() <= Date.now()) {
+      // Same browser-local date bucketing DatePicker uses internally for its
+      // slot cache keys — see DatePicker.svelte's toDateStr.
+      invalidateDate = toLocalDateStr(new Date(booking.start_at))
+      datetimeError = 'That time is in the past — please choose another available time.'
+      booking.start_at = null
+      return
+    }
+
     if (!data.user) {
       step = 'customer'
       return
@@ -394,9 +417,14 @@
               customerWaitlistEntries={data.customerWaitlistEntries}
               onloginredirect={handleLoginRedirect}
               bind:selected_start_at={booking.start_at}
+              {invalidateDate}
             />
           {:else}
             <p class="step__unavailable">Online booking is not available for this shop right now.</p>
+          {/if}
+
+          {#if datetimeError}
+            <p class="step__error" role="alert">{datetimeError}</p>
           {/if}
 
           <div class="step__actions step__actions--split">
@@ -589,6 +617,12 @@
   .step__unavailable {
     color: var(--color-text-muted);
     margin-bottom: var(--space-4);
+  }
+
+  .step__error {
+    color: var(--color-rejected-text);
+    font-size: var(--font-size-sm);
+    margin-top: var(--space-3);
   }
 
   /* ── Offers section ───────────────────────────────── */

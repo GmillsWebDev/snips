@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createSupabaseBrowserClient } from '$lib/supabase'
+  import { toLocalDateStr } from '$lib/utils/localDate'
 
   type CustomerWaitlistEntry = { service_id: string; requested_date: string }
 
@@ -14,6 +15,7 @@
     customerWaitlistEntries = [],
     onloginredirect,
     selected_start_at = $bindable(null),
+    invalidateDate = null,
   }: {
     barber_id: string
     service_id: string
@@ -25,13 +27,16 @@
     customerWaitlistEntries?: CustomerWaitlistEntry[]
     onloginredirect?: () => void
     selected_start_at?: string | null
+    // Set by the parent (to a browser-local YYYY-MM-DD date string, matching
+    // toDateStr below) when it discovers the previously-selected slot has
+    // since passed — drops that date's cached slot list so the stale
+    // now-past time doesn't keep showing as bookable. A no-op if unset.
+    invalidateDate?: string | null
   } = $props()
 
   const supabase = createSupabaseBrowserClient()
 
-  function toDateStr(d: Date): string {
-    return d.toLocaleDateString('en-CA')
-  }
+  const toDateStr = toLocalDateStr
 
   function noon(s: string): Date {
     return new Date(`${s}T12:00:00`)
@@ -148,8 +153,15 @@
     return s < todayStr || s > maxDateStr
   }
 
-  async function fetchAvailability(dateStr: string) {
-    if (availability[dateStr] && availability[dateStr] !== 'error') return
+  // force=true (used by the invalidateDate effect below) skips the cache
+  // guard entirely via the `!force &&` short-circuit, so it never reads
+  // availability[dateStr] — reading that key here and then writing it two
+  // lines later, inside the same effect run that just deleted it, is what
+  // caused an infinite effect_update_depth_exceeded loop the first time
+  // this was wired up (Svelte reruns an effect that reads and writes the
+  // same reactive property in one pass).
+  async function fetchAvailability(dateStr: string, force = false) {
+    if (!force && availability[dateStr] && availability[dateStr] !== 'error') return
     availability[dateStr] = 'loading'
     const { data, error } = await supabase.functions.invoke('get-available-slots', {
       body: { barber_id, service_id, date: dateStr },
@@ -159,6 +171,16 @@
     slotCache[dateStr] = fetched
     availability[dateStr] = fetched.length > 0 ? 'available' : 'unavailable'
   }
+
+  // Read invalidateDate unconditionally before any early return, or Svelte
+  // never registers it as a dependency on the first (null) run and this
+  // would never fire again — see CLAUDE.md's Svelte 5 $effect rule.
+  $effect(() => {
+    const staleDate = invalidateDate
+    if (!staleDate) return
+    delete slotCache[staleDate]
+    fetchAvailability(staleDate, true)
+  })
 
   function observe(node: HTMLElement, dateStr: string) {
     let io: IntersectionObserver | null = null
