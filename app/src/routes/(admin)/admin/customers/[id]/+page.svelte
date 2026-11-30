@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TableScroll from '$lib/components/ui/TableScroll.svelte'
   import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
   import Button from '$lib/components/ui/Button.svelte'
@@ -211,33 +212,35 @@
         {#if data.loyaltyLog.length === 0}
           <p class="points-log__empty">No points history yet.</p>
         {:else}
-          <table class="log-table">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Event</th>
-                <th class="log-table__col--right">Points</th>
-                <th>Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each data.loyaltyLog as entry (entry.id)}
+          <TableScroll label="Points history" bordered={false}>
+            <table class="log-table">
+              <thead>
                 <tr>
-                  <td class="log-table__date">{entry.createdAt}</td>
-                  <td>{eventLabel(entry.reason, entry.serviceName, entry.note)}</td>
-                  <td
-                    class="log-table__points log-table__col--right"
-                    class:log-table__points--positive={entry.change > 0}
-                    class:log-table__points--negative={entry.change < 0 && entry.reason !== 'redeemed'}
-                    class:log-table__points--redeemed={entry.change < 0 && entry.reason === 'redeemed'}
-                  >
-                    {entry.change > 0 ? `+${entry.change}` : `${entry.change}`}
-                  </td>
-                  <td class="log-table__note">{entry.note ?? '—'}</td>
+                  <th>Date</th>
+                  <th>Event</th>
+                  <th class="log-table__col--right">Points</th>
+                  <th>Note</th>
                 </tr>
-              {/each}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {#each data.loyaltyLog as entry (entry.id)}
+                  <tr>
+                    <td class="log-table__date">{entry.createdAt}</td>
+                    <td>{eventLabel(entry.reason, entry.serviceName, entry.note)}</td>
+                    <td
+                      class="log-table__points log-table__col--right"
+                      class:log-table__points--positive={entry.change > 0}
+                      class:log-table__points--negative={entry.change < 0 && entry.reason !== 'redeemed'}
+                      class:log-table__points--redeemed={entry.change < 0 && entry.reason === 'redeemed'}
+                    >
+                      {entry.change > 0 ? `+${entry.change}` : `${entry.change}`}
+                    </td>
+                    <td class="log-table__note">{entry.note ?? '—'}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </TableScroll>
         {/if}
       </div>
     </section>

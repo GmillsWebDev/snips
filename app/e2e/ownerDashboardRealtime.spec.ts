@@ -33,7 +33,7 @@ import { TEST_SHOP_SLUG } from './seed/seedTestShop'
 // only the realtime *push* is what's actually under test.
 test.use({ storageState: ownerAuthFile })
 
-test('admin dashboard live-updates the pending count when a booking is inserted, no reload', async ({ page }) => {
+test('admin dashboard live-updates the pending count when a booking is inserted, no reload', { tag: '@email' }, async ({ page }) => {
   const admin = adminClient()
 
   const { data: shop } = await admin.from('shops').select('id').eq('slug', TEST_SHOP_SLUG).single()

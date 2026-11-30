@@ -52,6 +52,7 @@
       >
         <Input
           name="email"
+          autocomplete="username"
           label="Email"
           type="email"
           required

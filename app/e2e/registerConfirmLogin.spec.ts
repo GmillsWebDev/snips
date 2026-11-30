@@ -17,7 +17,7 @@ import { adminClient } from './utils/adminClient'
 // "email rate limit exceeded"; that's an environment constraint, not a bug
 // in the test or the app.
 
-test('a new user can register, confirm via their emailed link, and log in', async ({ page, context }) => {
+test('a new user can register, confirm via their emailed link, and log in', { tag: '@email' }, async ({ page, context }) => {
   const admin = adminClient()
   const email = `playwright-register-${Date.now()}@jottem-test.dev`
   const password = 'PlaywrightRegister123!'

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TableScroll from '$lib/components/ui/TableScroll.svelte'
   import { enhance } from '$app/forms'
   import type { PageData } from './$types'
 
@@ -35,7 +36,7 @@
       <p class="empty-state__message">No reviews yet.</p>
     </div>
   {:else}
-    <div class="table-wrap">
+    <TableScroll label="Reviews">
       <table class="reviews-table">
         <thead>
           <tr>
@@ -95,7 +96,7 @@
           {/each}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   {/if}
 </div>
 
@@ -136,12 +137,6 @@
   }
 
   /* Table */
-  .table-wrap {
-    overflow-x: auto;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-  }
 
   .reviews-table {
     width: 100%;

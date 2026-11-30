@@ -8,7 +8,7 @@ import { TEST_SHOP_SLUG, SERVICE_NAME } from './seed/seedTestShop'
 // visitor. Depends on the shop shared by the whole suite (seeded once by the
 // setup project) — this test only creates and tears down its own booking.
 
-test('guest books an appointment end-to-end', async ({ page }) => {
+test('guest books an appointment end-to-end', { tag: '@email' }, async ({ page }) => {
   const guestEmail = `guest-${Date.now()}@jottem-test.local`
 
   await page.goto(`/book/${TEST_SHOP_SLUG}`)

@@ -66,7 +66,7 @@ async function cleanupBookingAndCustomer(admin: ReturnType<typeof adminClient>, 
 }
 
 test.describe.serial('auto-accept vs manual-accept', () => {
-  test('auto-accept shop: booking lands directly as accepted, exactly one email (accepted, not confirmation)', async ({ request }) => {
+  test('auto-accept shop: booking lands directly as accepted, exactly one email (accepted, not confirmation)', { tag: '@email' }, async ({ request }) => {
     const admin = adminClient()
     const { data: shop } = await admin.from('shops').select('id').eq('slug', TEST_SHOP_SLUG).single()
     if (!shop) throw new Error('Test shop not found')
@@ -96,7 +96,7 @@ test.describe.serial('auto-accept vs manual-accept', () => {
     }
   })
 
-  test('manual-accept shop (default): booking stays pending, confirmation email only', async ({ request }) => {
+  test('manual-accept shop (default): booking stays pending, confirmation email only', { tag: '@email' }, async ({ request }) => {
     const admin = adminClient()
     const { data: shop } = await admin.from('shops').select('id').eq('slug', TEST_SHOP_SLUG).single()
     if (!shop) throw new Error('Test shop not found')

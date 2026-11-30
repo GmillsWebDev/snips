@@ -24,7 +24,7 @@ import { adminClient } from './utils/adminClient'
 // generateLink({ type: 'recovery' }) + /auth/confirm instead of clicking an
 // actual emailed link.
 
-test('owner: forgot password → reset → lands on /admin/dashboard, not /dashboard', async ({ page }) => {
+test('owner: forgot password → reset → lands on /admin/dashboard, not /dashboard', { tag: '@email' }, async ({ page }) => {
   const admin = adminClient()
   const email = `playwright-forgot-owner-${Date.now()}@jottem-test.dev`
   const originalPassword = 'PlaywrightForgotOwner123!'

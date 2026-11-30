@@ -37,6 +37,7 @@
     >
       <Input
         name="password"
+        autocomplete="new-password"
         label="New password"
         type="password"
         required
@@ -45,6 +46,7 @@
 
       <Input
         name="confirm"
+        autocomplete="new-password"
         label="Confirm new password"
         type="password"
         required

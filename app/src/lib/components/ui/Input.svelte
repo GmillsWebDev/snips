@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { HTMLInputAttributes } from 'svelte/elements'
+
   let {
     label,
     name,
@@ -11,6 +13,7 @@
     readonly = false,
     min = undefined,
     max = undefined,
+    autocomplete = undefined,
   }: {
     label?: string
     name: string
@@ -23,7 +26,18 @@
     readonly?: boolean
     min?: string
     max?: string
+    autocomplete?: HTMLInputAttributes['autocomplete']
   } = $props()
+
+  // Mirrors the native :user-invalid state (only true once the user has interacted with
+  // the field or tried to submit) so assistive tech hears "invalid" at the same moment the
+  // red border appears — CSS :user-invalid alone never updates aria-invalid.
+  let userInvalid = $state(false)
+  let errorId = $derived(`${name}-error`)
+
+  function syncValidity(e: Event) {
+    userInvalid = (e.currentTarget as HTMLInputElement).matches(':user-invalid')
+  }
 </script>
 
 <div class="field">
@@ -43,12 +57,19 @@
     {readonly}
     {min}
     {max}
+    {autocomplete}
     bind:value
     class="field__input {error ? 'field__input--error' : ''}"
+    aria-invalid={Boolean(error) || userInvalid}
+    aria-describedby={error ? errorId : undefined}
+    onblur={syncValidity}
+    onchange={syncValidity}
+    oninput={syncValidity}
+    oninvalid={syncValidity}
   />
 
   {#if error}
-    <p class="field__error">{error}</p>
+    <p class="field__error" id={errorId}>{error}</p>
   {/if}
 </div>
 
@@ -62,8 +83,11 @@
   .field__input {
     padding: var(--space-1) var(--space-2);
    }
-  .field__input--error {
-    border: 2px solid var(--color-error)
+  /* :user-invalid only matches after the user has interacted or submitted, so nobody
+     sees a red border on a required field they haven't reached yet. */
+  .field__input--error,
+  .field__input:user-invalid {
+    border: 2px solid var(--color-error);
    }
   .field__error {
     color: var(--color-error);

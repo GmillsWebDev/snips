@@ -11,7 +11,7 @@ import { TEST_SHOP_SLUG, SERVICE_NAME, CUSTOMER_EMAIL } from './seed/seedTestSho
 // 'customer' details step and jumps straight to confirmation.
 test.use({ storageState: customerAuthFile })
 
-test('signed-in customer books an appointment', async ({ page }) => {
+test('signed-in customer books an appointment', { tag: '@email' }, async ({ page }) => {
   await page.goto(`/book/${TEST_SHOP_SLUG}`)
 
   await page.getByText(SERVICE_NAME, { exact: false }).click()

@@ -377,7 +377,7 @@
   <header class="booking-page__header">
     <div class="booking-page__header-inner container">
       {#if data.branding?.logo_url}
-        <img src={data.branding?.logo_url} alt="{data.shop.name} logo" class="booking-page__logo" />
+        <img src={data.branding?.logo_url} alt="{data.shop.name} logo" class="booking-page__logo" fetchpriority="high" />
       {:else}
         <span class="booking-page__shop-name">{data.shop.name}</span>
       {/if}

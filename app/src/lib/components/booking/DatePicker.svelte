@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createSupabaseBrowserClient } from '$lib/supabase'
   import { toLocalDateStr } from '$lib/utils/localDate'
+  import { dialogLightDismiss } from '$lib/utils/dialogLightDismiss'
 
   type CustomerWaitlistEntry = { service_id: string; requested_date: string }
 
@@ -53,6 +54,7 @@
 
   let windowStart = $state(noon(todayStr))
   let showMonth = $state(false)
+  let monthDialogEl = $state<HTMLDialogElement | null>(null)
   let monthYear = $state(todayYear)
   let monthMonth = $state(todayMonthIndex)
   let selectedDate = $state<string | null>(null)
@@ -67,6 +69,16 @@
     const onChange = (e: MediaQueryListEvent) => { isMobile = e.matches }
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
+  })
+
+  // Sync showMonth onto the native <dialog>. Both reactive reads happen before any early
+  // return so the effect always tracks them (see CLAUDE.md's Svelte 5 $effect rule).
+  $effect(() => {
+    const open = showMonth
+    const el = monthDialogEl
+    if (!el) return
+    if (open && !el.open) el.showModal()
+    else if (!open && el.open) el.close()
   })
 
   // Size cards from the container's actual pixel width so the peek at each
@@ -345,10 +357,18 @@
   <button class="view-month-btn" onclick={openMonth}>View full calendar</button>
 </div>
 
+<!-- Native modal <dialog> (opened via showModal() in the effect above): focus containment,
+     inert page behind, Esc/back-gesture close and focus return to "View full calendar" all
+     come from the browser. closedby="any" adds click-outside (Safari: dialogLightDismiss). -->
+<dialog
+  bind:this={monthDialogEl}
+  class="month-panel"
+  closedby="any"
+  aria-label="Monthly calendar"
+  use:dialogLightDismiss={() => (showMonth = false)}
+  onclose={() => (showMonth = false)}
+>
 {#if showMonth}
-  <div class="month-backdrop" role="presentation" onclick={() => (showMonth = false)}></div>
-
-  <div class="month-panel" role="dialog" aria-modal="true" aria-label="Monthly calendar">
     <div class="month-panel__header">
       <button class="nav-btn" onclick={prevMonth} disabled={!canPrevMonth} aria-label="Previous month">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -395,8 +415,8 @@
     </div>
 
     <button class="month-panel__close" onclick={() => (showMonth = false)}>Close</button>
-  </div>
 {/if}
+</dialog>
 
 {#if selectedDate}
   <div class="slots-section">
@@ -637,25 +657,26 @@
   }
 
   /* ── Month overlay ──────────────────────────────────────── */
-  .month-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgb(0 0 0 / 40%);
-    z-index: 100;
-  }
-
+  /* Centring and stacking come from the native modal <dialog> (top layer), so no
+     position/transform/z-index needed. */
   .month-panel {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    z-index: 101;
     width: min(360px, calc(100vw - var(--space-8)));
+    /* Re-assert the UA's centring: app.css's global margin reset otherwise pins the
+       dialog to the top-left corner. */
+    margin: auto;
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-xl);
     box-shadow: var(--shadow-lg);
     padding: var(--space-6);
+    color: var(--color-text);
+    overscroll-behavior: contain;
+
+    &::backdrop {
+      background: var(--color-overlay);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
   }
 
   .month-panel__header {

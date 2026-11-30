@@ -92,6 +92,7 @@
         <Input
           label="First name"
           name="first_name"
+          autocomplete="given-name"
           bind:value={firstName}
           required
           error={form?.profileError && !firstName ? 'Required' : ''}
@@ -99,6 +100,7 @@
         <Input
           label="Last name"
           name="last_name"
+          autocomplete="family-name"
           bind:value={lastName}
           required
           error={form?.profileError && !lastName ? 'Required' : ''}
@@ -108,6 +110,7 @@
       <Input
         label="Phone"
         name="phone"
+        autocomplete="tel"
         type="tel"
         bind:value={phone}
         placeholder="e.g. 07700 900123"
@@ -158,6 +161,7 @@
       <Input
         label="Address line 1"
         name="address_line1"
+        autocomplete="address-line1"
         bind:value={addressLine1}
         required
         error={form?.addressError && !addressLine1 ? 'Required' : ''}
@@ -165,12 +169,14 @@
       <Input
         label="Address line 2"
         name="address_line2"
+        autocomplete="address-line2"
         bind:value={addressLine2}
         placeholder="Optional"
       />
         <Input
           label="Town / City"
           name="town_city"
+          autocomplete="address-level2"
           bind:value={townCity}
           required
           error={form?.addressError && !townCity ? 'Required' : ''}
@@ -178,6 +184,7 @@
         <Input
           label="Postcode"
           name="postcode"
+          autocomplete="postal-code"
           bind:value={postcode}
           required
           error={form?.addressError && !postcode ? 'Required' : ''}

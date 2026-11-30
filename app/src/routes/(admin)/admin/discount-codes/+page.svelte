@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TableScroll from '$lib/components/ui/TableScroll.svelte'
   import { enhance } from '$app/forms'
   import Toast from '$lib/components/ui/Toast.svelte'
   import type { PageData } from './$types'
@@ -66,7 +67,7 @@
       <p class="empty-state__message">No discount codes yet.</p>
     </div>
   {:else}
-    <div class="table-wrap">
+    <TableScroll label="Discount codes">
       <table class="dc-table">
         <thead>
           <tr>
@@ -152,7 +153,7 @@
           {/each}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   {/if}
 
   <!-- ── Create form ────────────────────────────────── -->
@@ -498,12 +499,6 @@
 
   /* ── Table ───────────────────────────────────────── */
 
-  .table-wrap {
-    overflow-x: auto;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-  }
 
   .dc-table {
     width: 100%;

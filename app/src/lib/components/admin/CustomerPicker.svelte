@@ -88,10 +88,10 @@
     {/if}
   {:else}
     <div class="new-fields">
-      <input type="text" name="firstName" placeholder="First name" required class="field" />
-      <input type="text" name="lastName" placeholder="Last name" required class="field" />
-      <input type="email" name="email" placeholder="Email" required class="field" />
-      <input type="tel" name="phone" placeholder="Phone" required class="field" />
+      <input type="text" name="firstName" placeholder="First name" aria-label="Customer first name" autocomplete="off" required class="field" />
+      <input type="text" name="lastName" placeholder="Last name" aria-label="Customer last name" autocomplete="off" required class="field" />
+      <input type="email" name="email" placeholder="Email" aria-label="Customer email" autocomplete="off" required class="field" />
+      <input type="tel" name="phone" placeholder="Phone" aria-label="Customer phone" autocomplete="off" required class="field" />
     </div>
   {/if}
 </div>

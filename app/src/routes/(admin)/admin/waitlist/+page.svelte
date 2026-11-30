@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TableScroll from '$lib/components/ui/TableScroll.svelte'
   import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
   import Toast from '$lib/components/ui/Toast.svelte'
@@ -168,7 +169,7 @@
                 {serviceGroup.entries.length === 1 ? 'entry' : 'entries'}
               </h3>
 
-              <div class="table-wrap">
+              <TableScroll label="{serviceGroup.serviceName} waitlist, {formatDateHeading(dateGroup.date)}">
                 <table class="wl-table">
                   <thead>
                     <tr>
@@ -226,7 +227,7 @@
                     {/each}
                   </tbody>
                 </table>
-              </div>
+              </TableScroll>
             </div>
           {/each}
         </section>
@@ -411,12 +412,6 @@
 
   /* ── Table ───────────────────────────────────────── */
 
-  .table-wrap {
-    overflow-x: auto;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-  }
 
   .wl-table {
     width: 100%;

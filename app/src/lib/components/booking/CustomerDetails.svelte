@@ -107,11 +107,11 @@
   {/if}
   <div class="guest-form" onfocusout={handleFocusOut} role="group" aria-label="Guest details">
     <div class="name-row">
-      <Input name="first_name" label="First name" bind:value={first_name} placeholder="Jane" required error={fieldErrors.first_name} />
-      <Input name="last_name"  label="Last name"  bind:value={last_name}  placeholder="Smith" required error={fieldErrors.last_name} />
+      <Input name="first_name" autocomplete="given-name" label="First name" bind:value={first_name} placeholder="Jane" required error={fieldErrors.first_name} />
+      <Input name="last_name" autocomplete="family-name" label="Last name"  bind:value={last_name}  placeholder="Smith" required error={fieldErrors.last_name} />
     </div>
-    <Input name="email" label="Email" type="email" bind:value={email} placeholder="jane@example.com" required readonly={!!prefill} error={fieldErrors.email} />
-    <Input name="phone" label="Phone number" type="tel" bind:value={phone} placeholder="07700 900123" required error={fieldErrors.phone} />
+    <Input name="email" autocomplete="email" label="Email" type="email" bind:value={email} placeholder="jane@example.com" required readonly={!!prefill} error={fieldErrors.email} />
+    <Input name="phone" autocomplete="tel" label="Phone number" type="tel" bind:value={phone} placeholder="07700 900123" required error={fieldErrors.phone} />
   </div>
   
 {/if}

@@ -91,7 +91,7 @@ test.describe('discount codes', () => {
     }
   })
 
-  test('a validated discount code is actually applied when the booking is confirmed', async ({ request }) => {
+  test('a validated discount code is actually applied when the booking is confirmed', { tag: '@email' }, async ({ request }) => {
     const admin = adminClient()
     const { data: code } = await admin
       .from('discount_codes')

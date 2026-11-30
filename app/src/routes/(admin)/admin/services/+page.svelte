@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TableScroll from '$lib/components/ui/TableScroll.svelte'
   import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
   import Modal from '$lib/components/ui/Modal.svelte'
@@ -65,7 +66,7 @@
       {/if}
     </div>
   {:else}
-    <div class="table-wrap">
+    <TableScroll label="Services">
       <table class="services-table">
         <thead>
           <tr>
@@ -159,7 +160,7 @@
           {/each}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   {/if}
 
   <Modal
@@ -301,12 +302,6 @@
 
   /* ── Table ───────────────────────────────────────── */
 
-  .table-wrap {
-    overflow-x: auto;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-  }
 
   .services-table {
     width: 100%;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TableScroll from '$lib/components/ui/TableScroll.svelte'
   import { resolve } from '$app/paths'
   import type { PageData } from './$types'
 
@@ -56,7 +57,7 @@
       <p class="empty-state__message">No customers match "{query}".</p>
     </div>
   {:else}
-    <div class="table-wrap">
+    <TableScroll label="Customers">
       <table class="customers-table">
         <thead>
           <tr>
@@ -101,7 +102,7 @@
           {/each}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   {/if}
 
 </div>
@@ -187,12 +188,6 @@
 
   /* ── Table ─────────────────────────────────────── */
 
-  .table-wrap {
-    overflow-x: auto;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-  }
 
   .customers-table {
     width: 100%;

@@ -20,7 +20,7 @@ import { TEST_SHOP_SLUG, SERVICE_NAME } from './seed/seedTestShop'
 // No storageState — this hits the public confirm action as two anonymous
 // guests, exactly like two different people trying to book the same slot.
 
-test('two simultaneous booking requests for the identical slot: one succeeds, one gets a clean 409', async ({ request }) => {
+test('two simultaneous booking requests for the identical slot: one succeeds, one gets a clean 409', { tag: '@email' }, async ({ request }) => {
   const admin = adminClient()
 
   const { data: shop } = await admin.from('shops').select('id').eq('slug', TEST_SHOP_SLUG).single()

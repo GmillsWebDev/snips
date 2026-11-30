@@ -18,7 +18,8 @@
   class:toggle--on={checked}
   {disabled}
   onclick={() => onclick?.()}
-  aria-pressed={checked}
+  role="switch"
+  aria-checked={checked}
   aria-label={label}
 >
   <span class="toggle__thumb"></span>
@@ -43,6 +44,12 @@
       opacity: 0.5;
       cursor: not-allowed;
     }
+
+    /* WCAG 1.4.11 — visible keyboard focus with ≥3:1 contrast against the page. */
+    &:focus-visible {
+      outline: 3px solid var(--color-primary);
+      outline-offset: 2px;
+    }
   }
 
   .toggle--on {
@@ -52,8 +59,8 @@
   .toggle__thumb {
     width: 20px;
     height: 20px;
-    border-radius: 50%;
-    background: white;
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
     box-shadow: var(--shadow-sm);
     transition: transform var(--transition);
   }

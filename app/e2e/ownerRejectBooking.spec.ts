@@ -17,7 +17,7 @@ function daysFromNowAt(days: number, hour: number): string {
   return d.toISOString()
 }
 
-test('owner rejects a booking and the rejected email fires', async ({ page }) => {
+test('owner rejects a booking and the rejected email fires', { tag: '@email' }, async ({ page }) => {
   const { bookingId, cleanup } = await createTestBooking(daysFromNowAt(3, 14))
 
   try {

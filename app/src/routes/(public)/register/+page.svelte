@@ -54,6 +54,7 @@
       <h2 class="auth-card__section">Name</h2>
       <Input
         name="first_name"
+        autocomplete="given-name"
         label="First name"
         required
         placeholder="John"
@@ -61,6 +62,7 @@
 
         <Input
         name="last_name"
+        autocomplete="family-name"
         label="Last name"
         required
         placeholder="Smith"
@@ -69,6 +71,7 @@
       <h2 class="auth-card__section">Contact details</h2>
       <Input
         name="email"
+        autocomplete="username"
         label="Email"
         type="email"
         required
@@ -77,6 +80,7 @@
 
       <Input
         name="phone"
+        autocomplete="tel"
         label="Phone number"
         type="tel"
         required
@@ -86,6 +90,7 @@
       <h2 class="auth-card__section">Security</h2>
       <Input
         name="password"
+        autocomplete="new-password"
         label="Password"
         type="password"
         required
@@ -94,6 +99,7 @@
 
       <Input
         name="confirm"
+        autocomplete="new-password"
         label="Confirm password"
         type="password"
         required
@@ -103,6 +109,7 @@
       <h2 class="auth-card__section">Personal information</h2>
       <Input
         name="date_of_birth"
+        autocomplete="bday"
         label="Date of birth"
         type="date"
         required
@@ -111,6 +118,7 @@
 
       <Input
         name="address_line1"
+        autocomplete="address-line1"
         label="Address line 1"
         required
         placeholder="123 High Street"
@@ -118,12 +126,14 @@
 
       <Input
         name="address_line2"
+        autocomplete="address-line2"
         label="Address line 2"
         placeholder="Optional"
       />
 
       <Input
         name="town_city"
+        autocomplete="address-level2"
         label="Town / City"
         required
         placeholder="London"
@@ -131,6 +141,7 @@
 
       <Input
         name="postcode"
+        autocomplete="postal-code"
         label="Postcode"
         required
         placeholder="SW1A 1AA"

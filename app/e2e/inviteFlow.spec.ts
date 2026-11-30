@@ -11,7 +11,7 @@ import { adminClient } from './utils/adminClient'
 // and (like magic link) not subject to the public signUp()/
 // resetPasswordForEmail() mailer rate limit since it's an admin API call.
 
-test('invited owner sets a password and lands on /admin/dashboard', async ({ page, context }) => {
+test('invited owner sets a password and lands on /admin/dashboard', { tag: '@email' }, async ({ page, context }) => {
   const admin = adminClient()
   const email = `playwright-invite-${Date.now()}@jottem-test.dev`
   let userId: string | undefined

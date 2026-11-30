@@ -41,6 +41,7 @@
       <Input
         label="New password"
         name="password"
+        autocomplete="new-password"
         type="password"
         bind:value={password}
         required
@@ -49,6 +50,7 @@
       <Input
         label="Confirm new password"
         name="confirm"
+        autocomplete="new-password"
         type="password"
         bind:value={confirm}
         required

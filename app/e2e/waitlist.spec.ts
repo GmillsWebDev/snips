@@ -37,7 +37,7 @@ async function waitForWaitlistStatus(
   return false
 }
 
-test('customer joins the waitlist, then gets notified when a conflicting booking is rejected', async ({ request }) => {
+test('customer joins the waitlist, then gets notified when a conflicting booking is rejected', { tag: '@email' }, async ({ request }) => {
   const admin = adminClient()
   const { data: shop } = await admin.from('shops').select('id').eq('slug', TEST_SHOP_SLUG).single()
   if (!shop) throw new Error('Test shop not found — has the setup project run?')

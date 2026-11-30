@@ -27,6 +27,7 @@
   --color-light-grey: #f4f4f5;
   --color-dark-grey: #545457;
   --color-grey: #acacac;
+  --color-overlay: rgb(0 0 0 / 0.5);
 
   /* Backgrounds */
   --color-bg: #fafafa;

@@ -24,7 +24,7 @@ import { TEST_SHOP_SLUG, SERVICE_NAME } from './seed/seedTestShop'
 // link auth *and* resolveCustomerRows' email-fallback patch onto the
 // pre-existing guest customer row worked.
 
-test('a guest can authenticate via their booking magic link and see it on their dashboard', async ({ page }) => {
+test('a guest can authenticate via their booking magic link and see it on their dashboard', { tag: '@email' }, async ({ page }) => {
   const admin = adminClient()
   const guestEmail = `playwright-guest-${Date.now()}@jottem-test.dev`
   let bookingId: string | undefined

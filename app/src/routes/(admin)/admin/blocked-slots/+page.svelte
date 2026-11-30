@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TableScroll from '$lib/components/ui/TableScroll.svelte'
   import { enhance } from '$app/forms'
   import Modal from '$lib/components/ui/Modal.svelte'
   import Toast from '$lib/components/ui/Toast.svelte'
@@ -315,7 +316,7 @@
         <p class="empty-state__message">No upcoming blocked slots.</p>
       </div>
     {:else}
-      <div class="table-wrap">
+      <TableScroll label="One-off blocks">
         <table class="blocks-table">
           <thead>
             <tr>
@@ -373,7 +374,7 @@
             {/each}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
     {/if}
   </section>
 
@@ -547,7 +548,7 @@
         <p class="empty-state__message">No recurring breaks set.</p>
       </div>
     {:else}
-      <div class="table-wrap">
+      <TableScroll label="Recurring breaks">
         <table class="blocks-table">
           <thead>
             <tr>
@@ -607,7 +608,7 @@
             {/each}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
     {/if}
   </section>
 </div>
@@ -1181,12 +1182,6 @@
 
   /* ── Table ───────────────────────────────────────── */
 
-  .table-wrap {
-    overflow-x: auto;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-  }
 
   .blocks-table {
     width: 100%;

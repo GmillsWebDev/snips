@@ -47,6 +47,7 @@
     >
       <Input
         name="email"
+        autocomplete="username"
         label="Email"
         type="email"
         required
@@ -55,6 +56,7 @@
 
       <Input
         name="password"
+        autocomplete="current-password"
         label="Password"
         type="password"
         required
