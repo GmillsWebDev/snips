@@ -1,7 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
-  import { Input, Button, Turnstile, AddressFields } from '$lib/components/ui'
+  import { Input, Button, Turnstile } from '$lib/components/ui'
   import Footer from '$lib/components/layout/Footer.svelte'
   import { yearsAgoDateStr } from '$lib/utils/localDate'
   import type { ActionData, PageData } from './$types'
@@ -125,10 +125,6 @@
         max={maxDob}
       />
 
-      <h2 class="auth-card__section">Home address</h2>
-      <p class="auth-card__hint">Used to show you shops near home. It's never shared with service providers directly.</p>
-      <AddressFields />
-
       {#if data.turnstileEnabled}
         {#key form}
           <Turnstile siteKey={data.turnstileSiteKey} bind:token={turnstileToken} />
@@ -139,6 +135,11 @@
         Create account
       </Button>
     </form>
+
+    <p class="auth-card__privacy">
+      We'll use your details to run your account and bookings, as explained in our
+      <a href={resolve('/privacy-policy')}>privacy policy</a>.
+    </p>
 
     <p class="auth-card__footer">
       Already have an account? <a href={resolve('/login')}>Sign in</a>
@@ -186,6 +187,12 @@
     font-size: var(--font-size-xs);
     color: var(--color-text-subtle);
     margin-top: calc(-1 * var(--space-3));
+  }
+  .auth-card__privacy {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    margin-top: var(--space-4);
+    text-align: center;
   }
   .auth-card__section:first-of-type {
     margin-top: 0;

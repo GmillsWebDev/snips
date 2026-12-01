@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import { openCookieSettings } from '$lib/utils/cookieSettings'
 
   const year = new Date().getFullYear()
@@ -7,7 +8,10 @@
 <footer class="site-footer">
   <div class="site-footer__container container">
     <span class="site-footer__copy">&copy; {year} Jottem. All rights reserved.</span>
-    <button type="button" class="site-footer__link" onclick={openCookieSettings}>Cookie settings</button>
+    <span class="site-footer__links">
+      <a href={resolve('/privacy-policy')} class="site-footer__link">Privacy policy</a>
+      <button type="button" class="site-footer__link" onclick={openCookieSettings}>Cookie settings</button>
+    </span>
   </div>
 </footer>
 
@@ -32,6 +36,11 @@
   .site-footer__copy {
     font-size: var(--font-size-xs);
     color: var(--color-text-subtle);
+  }
+
+  .site-footer__links {
+    display: flex;
+    gap: var(--space-4);
   }
 
   .site-footer__link {

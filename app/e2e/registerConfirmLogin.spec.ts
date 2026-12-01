@@ -25,7 +25,7 @@ test('a new user can register, confirm via their emailed link, and log in', { ta
 
   try {
     await page.goto('/register')
-    // The extra date-of-birth/address fields push "Create account" down near
+    // The extra date-of-birth field pushes "Create account" down near
     // the bottom of the viewport, where the fixed-position cookie-consent
     // banner sits — dismiss it first so it doesn't intercept the click.
     await page.getByRole('button', { name: 'Accept all' }).click()
@@ -40,9 +40,6 @@ test('a new user can register, confirm via their emailed link, and log in', { ta
     await page.getByLabel(/^Password/).fill(password)
     await page.getByLabel('Confirm password').fill(password)
     await page.getByLabel('Date of birth').fill('2000-01-01')
-    await page.getByLabel('Address line 1').fill('123 Test Street')
-    await page.getByLabel(/^Town/).fill('Testville')
-    await page.getByLabel('Postcode').fill('SW1A 1AA')
     await page.getByRole('button', { name: 'Create account' }).click()
 
     await expect(page).toHaveURL(/\/register\/confirm/)

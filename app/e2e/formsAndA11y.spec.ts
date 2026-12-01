@@ -20,10 +20,6 @@ test.describe('public forms', () => {
       password: 'new-password',
       confirm: 'new-password',
       date_of_birth: 'bday',
-      address_line1: 'address-line1',
-      address_line2: 'address-line2',
-      town_city: 'address-level2',
-      postcode: 'postal-code',
     }
     for (const [name, token] of Object.entries(expected)) {
       await expect(page.locator(`input[name="${name}"]`)).toHaveAttribute('autocomplete', token)

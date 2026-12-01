@@ -15,6 +15,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 
   const urls = [
     { loc: `${SITE_URL}/`, changefreq: 'weekly', priority: '1.0', lastmod: today },
+    { loc: `${SITE_URL}/privacy-policy`, changefreq: 'yearly', priority: '0.2', lastmod: today },
     ...(shops ?? []).flatMap((shop) => {
       const lastmod = shop.created_at.slice(0, 10)
       return [

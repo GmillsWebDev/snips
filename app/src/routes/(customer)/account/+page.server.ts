@@ -173,6 +173,21 @@ export const actions: Actions = {
     return { addressSuccess: true }
   },
 
+  // Clears the address but keeps the row — date_of_birth/phone live on it too.
+  removeAddress: async ({ locals }) => {
+    const { user } = await locals.safeGetSession()
+    if (!user) return fail(403, { addressError: 'Not authenticated' })
+
+    const { error: clearErr } = await locals.supabase
+      .from('customer_profiles')
+      .update({ address_line1: null, address_line2: null, town_city: null, postcode: null })
+      .eq('user_id', user.id)
+
+    if (clearErr) return fail(500, { addressError: 'Failed to remove your address. Please try again.' })
+
+    return { addressRemoved: true }
+  },
+
   updateNotifications: async ({ request, locals }) => {
     const { user } = await locals.safeGetSession()
     if (!user) return fail(403, { notifError: 'Not authenticated' })

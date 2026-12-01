@@ -4,8 +4,6 @@ import { captureException } from '@sentry/sveltekit'
 import { verifyTurnstile } from '$lib/server/verifyTurnstile'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
 import type { Actions, PageServerLoad } from './$types'
-import { normalisePostcode, isValidUkPostcode } from '$lib/utils/postcode'
-import { postcodeExistsOrUnknown } from '$lib/server/postcodeLookup'
 
 const MINIMUM_REGISTRATION_AGE = 16
 
@@ -32,10 +30,6 @@ interface CustomerProfileRow {
   user_id: string
   phone: string
   date_of_birth: string
-  address_line1: string
-  address_line2: string | null
-  town_city: string
-  postcode: string
 }
 
 // Upsert, not insert: re-registering an email that was never confirmed (the path
@@ -67,13 +61,8 @@ export const actions: Actions = {
     const password = form.get('password') as string
     const confirm = form.get('confirm') as string
     const date_of_birth = form.get('date_of_birth') as string
-    const address_line1 = ((form.get('address_line1') as string | null) ?? '').trim()
-    const address_line2 = ((form.get('address_line2') as string | null) ?? '').trim() || null
-    const town_city = ((form.get('town_city') as string | null) ?? '').trim()
-    const postcode = normalisePostcode((form.get('postcode') as string | null) ?? '')
 
-    // Bot check first, so unverified requests never reach the postcodes.io lookup
-    // or Supabase signUp() further down.
+    // Bot check first, so unverified requests never reach Supabase signUp() further down.
     const turnstileToken = form.get('cf-turnstile-response') as string | null
     if (!(await verifyTurnstile(turnstileToken))) {
       return fail(400, { error: 'Verification failed. Please try again.' })
@@ -85,20 +74,9 @@ export const actions: Actions = {
       !email ||
       !phone ||
       !password ||
-      !date_of_birth ||
-      !address_line1 ||
-      !town_city ||
-      !postcode
+      !date_of_birth
     ) {
       return fail(400, { error: 'All fields are required' })
-    }
-
-    if (!isValidUkPostcode(postcode)) {
-      return fail(400, { error: 'Please enter a full UK postcode, e.g. SW1A 1AA' })
-    }
-
-    if (!(await postcodeExistsOrUnknown(postcode))) {
-      return fail(400, { error: "We couldn't find that postcode — please check it" })
     }
 
     const dob = new Date(date_of_birth)
@@ -145,11 +123,7 @@ export const actions: Actions = {
       await saveProfile({
         user_id: data.user.id,
         phone,
-        date_of_birth,
-        address_line1,
-        address_line2,
-        town_city,
-        postcode
+        date_of_birth
       })
     }
 

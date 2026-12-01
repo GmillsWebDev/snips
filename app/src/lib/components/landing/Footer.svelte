@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import { openCookieSettings } from '$lib/utils/cookieSettings'
 
   const year = new Date().getFullYear()
@@ -9,6 +10,7 @@
     <span class="footer__brand">Jottem</span>
     <span class="footer__copy">&copy; {year} Jottem. All rights reserved.</span>
     <a href="mailto:info@jottem.co.uk" class="footer__contact">info@jottem.co.uk</a>
+    <a href={resolve('/privacy-policy')} class="footer__contact">Privacy policy</a>
     <button type="button" class="footer__contact footer__cookie-btn" onclick={openCookieSettings}>Cookie settings</button>
   </div>
 </footer>

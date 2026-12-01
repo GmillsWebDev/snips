@@ -147,7 +147,7 @@
   <!-- ── Home address section ─────────────────────────── -->
   <section class="card">
     <h2 class="card__title">Home address</h2>
-    <p class="panel__subheading">Used to show you shops within range of home — never shared with service providers directly.</p>
+    <p class="panel__subheading">Optional. We don't use your home address for anything yet, and it's never shared with service providers. You can remove it at any time.</p>
     <form
       method="POST"
       action="?/updateAddress"
@@ -174,6 +174,8 @@
 
       {#if form?.addressSuccess}
         <p class="form-success" role="status">Changes saved.</p>
+      {:else if form && 'addressRemoved' in form}
+        <p class="form-success" role="status">Address removed.</p>
       {/if}
 
       <div class="card__actions">
@@ -187,6 +189,24 @@
         </Button>
       </div>
     </form>
+
+    {#if data.address.addressLine1}
+      <form
+        method="POST"
+        action="?/removeAddress"
+        use:enhance={() => {
+          addressSubmitting = true
+          return async ({ update }) => {
+            addressSubmitting = false
+            await update({ reset: false })
+          }
+        }}
+      >
+        <Button type="submit" edges="soft" variant="secondary" size="sm" disabled={addressSubmitting}>
+          Remove saved address
+        </Button>
+      </form>
+    {/if}
   </section>
 
   <!-- ── Notification preferences section ─────────────── -->

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/stores'
+  import { resolve } from '$app/paths'
   import Footer from '$lib/components/layout/Footer.svelte'
 </script>
 
@@ -20,8 +21,9 @@
     <h2>What this page covers</h2>
     <p>
       This page explains the cookies and similar technologies Jottem uses on this site, and how
-      you can control them. You can change your choice at any time using the cookie settings
-      button in the bottom-left corner of the screen.
+      you can control them. You can change your choice at any time using the "Cookie settings"
+      link in the page footer. For how we handle your personal data more generally, see our
+      <a href={resolve('/privacy-policy')}>privacy policy</a>.
     </p>
   </section>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import { openCookieSettings } from '$lib/utils/cookieSettings'
 </script>
 
@@ -6,6 +7,7 @@
      customer passing through once. A slim, muted line rather than the fuller
      customer-facing footer. -->
 <footer class="admin-footer">
+  <a href={resolve('/privacy-policy')} class="admin-footer__link">Privacy policy</a>
   <button type="button" class="admin-footer__link" onclick={openCookieSettings}>Cookie settings</button>
 </footer>
 
@@ -22,6 +24,8 @@
     font-size: var(--font-size-xs);
     color: var(--color-text-subtle);
     cursor: pointer;
+    text-decoration: none;
+    margin-left: var(--space-4);
 
     &:hover {
       color: var(--color-text-muted);
