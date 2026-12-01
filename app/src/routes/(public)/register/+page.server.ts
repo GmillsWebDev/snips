@@ -1,5 +1,6 @@
 
 import { redirect, fail } from '@sveltejs/kit'
+import { captureException } from '@sentry/sveltekit'
 import { verifyTurnstile } from '$lib/server/verifyTurnstile'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
 import type { Actions, PageServerLoad } from './$types'
@@ -27,6 +28,33 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   return { expired: url.searchParams.get('expired') === '1' }
 }
 
+interface CustomerProfileRow {
+  user_id: string
+  phone: string
+  date_of_birth: string
+  address_line1: string
+  address_line2: string | null
+  town_city: string
+  postcode: string
+}
+
+// Upsert, not insert: re-registering an email that was never confirmed (the path
+// /register?expired=1 sends people down) returns the SAME user id, so a plain insert
+// hit the primary key and 500'd after Supabase had already resent the confirmation.
+// The latest submission wins, which is right — that's the person about to confirm.
+//
+// Never fatal: the auth account already exists at this point, and a missing
+// customer_profiles row is a state the app already handles (legacy accounts, and
+// the /account "Home address" card can create one). Failing here would show an
+// error page for a registration that actually succeeded.
+async function saveProfile(row: CustomerProfileRow): Promise<void> {
+  // customer_profiles is RLS-scoped to auth.uid(), but signUp() doesn't establish a
+  // session until the email is confirmed — write via the admin client.
+  const admin = createSupabaseAdminClient()
+  const { error } = await admin.from('customer_profiles').upsert(row, { onConflict: 'user_id' })
+  if (error) captureException(error, { tags: { area: 'register' }, extra: { userId: row.user_id } })
+}
+
 // Actions for handling registration form submission
 export const actions: Actions = {
   default: async ({ request, locals, url }) => {
@@ -43,6 +71,13 @@ export const actions: Actions = {
     const address_line2 = ((form.get('address_line2') as string | null) ?? '').trim() || null
     const town_city = ((form.get('town_city') as string | null) ?? '').trim()
     const postcode = normalisePostcode((form.get('postcode') as string | null) ?? '')
+
+    // Bot check first, so unverified requests never reach the postcodes.io lookup
+    // or Supabase signUp() further down.
+    const turnstileToken = form.get('cf-turnstile-response') as string | null
+    if (!(await verifyTurnstile(turnstileToken))) {
+      return fail(400, { error: 'Verification failed. Please try again.' })
+    }
 
     if (
       !first_name ||
@@ -86,11 +121,6 @@ export const actions: Actions = {
       return fail(400, { error: 'Password must be at least 10 characters' })
     }
 
-    const turnstileToken = form.get('cf-turnstile-response') as string | null
-    if (!(await verifyTurnstile(turnstileToken))) {
-      return fail(400, { error: 'Verification failed. Please try again.' })
-    }
-
     // Attempt to register the user with Supabase
     const { data, error } = await locals.supabase.auth.signUp({
       email,
@@ -106,12 +136,13 @@ export const actions: Actions = {
       return fail(400, { error: error.message })
     }
 
-    // customer_profiles is RLS-scoped to auth.uid(), but signUp() doesn't
-    // establish a session until the email is confirmed — insert via the
-    // admin client rather than locals.supabase.
-    if (data.user) {
-      const admin = createSupabaseAdminClient()
-      const { error: profileError } = await admin.from('customer_profiles').insert({
+    // With email confirmations on, signUp() never errors for an already-registered
+    // email — it returns a user with an empty `identities` array instead, so the
+    // response can't be used to probe which emails have accounts. That user must
+    // never get a profile write: it isn't the submitter's account.
+    const isNewOrUnconfirmedSignup = Boolean(data.user?.identities?.length)
+    if (data.user && isNewOrUnconfirmedSignup) {
+      await saveProfile({
         user_id: data.user.id,
         phone,
         date_of_birth,
@@ -120,10 +151,10 @@ export const actions: Actions = {
         town_city,
         postcode
       })
-      if (profileError) throw profileError
     }
 
-    // Registration successful, redirect to confirmation page
+    // Same destination either way, so an existing email is indistinguishable from
+    // a new one.
     return redirect(303, '/register/confirm')
   }
 }
