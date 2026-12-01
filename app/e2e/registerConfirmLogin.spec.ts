@@ -42,7 +42,7 @@ test('a new user can register, confirm via their emailed link, and log in', { ta
     await page.getByLabel('Date of birth').fill('2000-01-01')
     await page.getByLabel('Address line 1').fill('123 Test Street')
     await page.getByLabel(/^Town/).fill('Testville')
-    await page.getByLabel('Postcode').fill('AB1 2CD')
+    await page.getByLabel('Postcode').fill('SW1A 1AA')
     await page.getByRole('button', { name: 'Create account' }).click()
 
     await expect(page).toHaveURL(/\/register\/confirm/)

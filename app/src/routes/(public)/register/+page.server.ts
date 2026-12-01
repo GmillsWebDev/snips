@@ -3,6 +3,8 @@ import { redirect, fail } from '@sveltejs/kit'
 import { verifyTurnstile } from '$lib/server/verifyTurnstile'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
 import type { Actions, PageServerLoad } from './$types'
+import { normalisePostcode, isValidUkPostcode } from '$lib/utils/postcode'
+import { postcodeExistsOrUnknown } from '$lib/server/postcodeLookup'
 
 const MINIMUM_REGISTRATION_AGE = 16
 
@@ -37,10 +39,10 @@ export const actions: Actions = {
     const password = form.get('password') as string
     const confirm = form.get('confirm') as string
     const date_of_birth = form.get('date_of_birth') as string
-    const address_line1 = form.get('address_line1') as string
-    const address_line2 = (form.get('address_line2') as string) || null
-    const town_city = form.get('town_city') as string
-    const postcode = form.get('postcode') as string
+    const address_line1 = ((form.get('address_line1') as string | null) ?? '').trim()
+    const address_line2 = ((form.get('address_line2') as string | null) ?? '').trim() || null
+    const town_city = ((form.get('town_city') as string | null) ?? '').trim()
+    const postcode = normalisePostcode((form.get('postcode') as string | null) ?? '')
 
     if (
       !first_name ||
@@ -54,6 +56,14 @@ export const actions: Actions = {
       !postcode
     ) {
       return fail(400, { error: 'All fields are required' })
+    }
+
+    if (!isValidUkPostcode(postcode)) {
+      return fail(400, { error: 'Please enter a full UK postcode, e.g. SW1A 1AA' })
+    }
+
+    if (!(await postcodeExistsOrUnknown(postcode))) {
+      return fail(400, { error: "We couldn't find that postcode — please check it" })
     }
 
     const dob = new Date(date_of_birth)

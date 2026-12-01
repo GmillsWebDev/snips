@@ -14,6 +14,11 @@
     min = undefined,
     max = undefined,
     autocomplete = undefined,
+    maxlength = undefined,
+    autocapitalize = undefined,
+    spellcheck = undefined,
+    onblur = undefined,
+    block = false,
   }: {
     label?: string
     name: string
@@ -27,6 +32,12 @@
     min?: string
     max?: string
     autocomplete?: HTMLInputAttributes['autocomplete']
+    maxlength?: number
+    autocapitalize?: HTMLInputAttributes['autocapitalize']
+    spellcheck?: boolean
+    onblur?: (e: FocusEvent) => void
+    /** Stack the label above a full-width input instead of sitting inline beside it. */
+    block?: boolean
   } = $props()
 
   // Mirrors the native :user-invalid state (only true once the user has interacted with
@@ -40,7 +51,7 @@
   }
 </script>
 
-<div class="field">
+<div class="field" class:field--block={block}>
   {#if label}
     <label class="field__label" for={name}>
       {label}{required ? ' *' : ''}
@@ -58,11 +69,14 @@
     {min}
     {max}
     {autocomplete}
+    {maxlength}
+    {autocapitalize}
+    {spellcheck}
     bind:value
     class="field__input {error ? 'field__input--error' : ''}"
     aria-invalid={Boolean(error) || userInvalid}
     aria-describedby={error ? errorId : undefined}
-    onblur={syncValidity}
+    onblur={(e) => { syncValidity(e); onblur?.(e) }}
     onchange={syncValidity}
     oninput={syncValidity}
     oninvalid={syncValidity}
@@ -79,6 +93,16 @@
    }
   .field__label {
     margin-right: var(--space-2);
+   }
+  .field--block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0; /* spacing is the parent layout's job, so grid/flex rows line up */
+   }
+  .field--block .field__input {
+    width: 100%;
+    box-sizing: border-box;
    }
   .field__input {
     padding: var(--space-1) var(--space-2);

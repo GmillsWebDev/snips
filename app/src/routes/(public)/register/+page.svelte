@@ -1,7 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms'
   import { resolve } from '$app/paths'
-  import { Input, Button, Turnstile } from '$lib/components/ui'
+  import { Input, Button, Turnstile, AddressFields } from '$lib/components/ui'
   import Footer from '$lib/components/layout/Footer.svelte'
   import { yearsAgoDateStr } from '$lib/utils/localDate'
   import type { ActionData, PageData } from './$types'
@@ -52,24 +52,28 @@
       class="auth-card__form"
     >
       <h2 class="auth-card__section">Name</h2>
-      <Input
-        name="first_name"
-        autocomplete="given-name"
-        label="First name"
-        required
-        placeholder="John"
-        />
-
+      <div class="auth-card__row">
         <Input
-        name="last_name"
-        autocomplete="family-name"
-        label="Last name"
-        required
-        placeholder="Smith"
+          block
+          name="first_name"
+          autocomplete="given-name"
+          label="First name"
+          required
+          placeholder="John"
         />
+        <Input
+          block
+          name="last_name"
+          autocomplete="family-name"
+          label="Last name"
+          required
+          placeholder="Smith"
+        />
+      </div>
 
       <h2 class="auth-card__section">Contact details</h2>
       <Input
+        block
         name="email"
         autocomplete="username"
         label="Email"
@@ -79,6 +83,7 @@
       />
 
       <Input
+        block
         name="phone"
         autocomplete="tel"
         label="Phone number"
@@ -89,6 +94,7 @@
 
       <h2 class="auth-card__section">Security</h2>
       <Input
+        block
         name="password"
         autocomplete="new-password"
         label="Password"
@@ -98,6 +104,7 @@
       />
 
       <Input
+        block
         name="confirm"
         autocomplete="new-password"
         label="Confirm password"
@@ -106,8 +113,10 @@
         placeholder="••••••••"
       />
 
-      <h2 class="auth-card__section">Personal information</h2>
+      <h2 class="auth-card__section">Date of birth</h2>
+      <p class="auth-card__hint">You must be 16 or over to create an account.</p>
       <Input
+        block
         name="date_of_birth"
         autocomplete="bday"
         label="Date of birth"
@@ -116,36 +125,9 @@
         max={maxDob}
       />
 
-      <Input
-        name="address_line1"
-        autocomplete="address-line1"
-        label="Address line 1"
-        required
-        placeholder="123 High Street"
-      />
-
-      <Input
-        name="address_line2"
-        autocomplete="address-line2"
-        label="Address line 2"
-        placeholder="Optional"
-      />
-
-      <Input
-        name="town_city"
-        autocomplete="address-level2"
-        label="Town / City"
-        required
-        placeholder="London"
-      />
-
-      <Input
-        name="postcode"
-        autocomplete="postal-code"
-        label="Postcode"
-        required
-        placeholder="SW1A 1AA"
-      />
+      <h2 class="auth-card__section">Home address</h2>
+      <p class="auth-card__hint">Used to show you shops near home. It's never shared with service providers directly.</p>
+      <AddressFields />
 
       {#if data.turnstileEnabled}
         {#key form}
@@ -177,15 +159,33 @@
     display: flex;
     justify-content: center;
    }
+  .auth-card__form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .auth-card__row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-4);
+  }
+  @media (max-width: 400px) {
+    .auth-card__row { grid-template-columns: 1fr; }
+  }
   .auth-card__section {
     font-size: var(--font-size-sm);
     font-weight: 600;
     color: var(--color-text-muted);
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    margin: var(--space-4) 0 0;
+    margin-top: var(--space-2);
     padding-top: var(--space-4);
     border-top: 1px solid var(--color-border);
+  }
+  .auth-card__hint {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-subtle);
+    margin-top: calc(-1 * var(--space-3));
   }
   .auth-card__section:first-of-type {
     margin-top: 0;

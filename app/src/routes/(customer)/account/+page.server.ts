@@ -2,6 +2,8 @@ import { redirect, fail } from '@sveltejs/kit'
 import { createSupabaseAdminClient } from '$lib/server/supabase'
 import { resolveCustomerRows } from '$lib/server/resolveCustomerIds'
 import type { PageServerLoad, Actions } from './$types'
+import { normalisePostcode, isValidUkPostcode } from '$lib/utils/postcode'
+import { postcodeExistsOrUnknown } from '$lib/server/postcodeLookup'
 
 export type NotificationPrefs = {
   emailConfirmations: boolean
@@ -145,11 +147,19 @@ export const actions: Actions = {
     const address_line1 = (form.get('address_line1') as string | null)?.trim() ?? ''
     const address_line2 = (form.get('address_line2') as string | null)?.trim() || null
     const town_city     = (form.get('town_city')     as string | null)?.trim() ?? ''
-    const postcode      = (form.get('postcode')      as string | null)?.trim() ?? ''
+    const postcode      = normalisePostcode((form.get('postcode') as string | null) ?? '')
 
     if (!address_line1) return fail(400, { addressError: 'Address line 1 is required', address_line1, address_line2, town_city, postcode })
     if (!town_city)     return fail(400, { addressError: 'Town / City is required', address_line1, address_line2, town_city, postcode })
     if (!postcode)      return fail(400, { addressError: 'Postcode is required', address_line1, address_line2, town_city, postcode })
+    if (!isValidUkPostcode(postcode)) {
+      const postcodeError = 'Enter a full UK postcode, e.g. SW1A 1AA'
+      return fail(400, { addressError: postcodeError, postcodeError, address_line1, address_line2, town_city, postcode })
+    }
+    if (!(await postcodeExistsOrUnknown(postcode))) {
+      const postcodeError = "We couldn't find that postcode — please check it"
+      return fail(400, { addressError: postcodeError, postcodeError, address_line1, address_line2, town_city, postcode })
+    }
 
     // Upsert — accounts that pre-date customer_profiles have no row yet, and
     // date_of_birth/phone are nullable specifically so this can create one

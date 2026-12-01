@@ -2,6 +2,7 @@
   import { enhance } from '$app/forms'
   import Input from '$lib/components/ui/Input.svelte'
   import Button from '$lib/components/ui/Button.svelte'
+  import AddressFields from '$lib/components/ui/AddressFields.svelte'
   import ComingSoon from '$lib/components/ui/ComingSoon.svelte'
   import { openCookieSettings } from '$lib/utils/cookieSettings'
   import { resolve } from '$app/paths'
@@ -158,37 +159,14 @@
         }
       }}
     >
-      <Input
-        label="Address line 1"
-        name="address_line1"
-        autocomplete="address-line1"
-        bind:value={addressLine1}
-        required
-        error={form?.addressError && !addressLine1 ? 'Required' : ''}
+      <AddressFields
+        bind:addressLine1
+        bind:addressLine2
+        bind:townCity
+        bind:postcode
+        showRequiredErrors={Boolean(form?.addressError)}
+        serverPostcodeError={form && 'postcodeError' in form && typeof form.postcodeError === 'string' ? form.postcodeError : ''}
       />
-      <Input
-        label="Address line 2"
-        name="address_line2"
-        autocomplete="address-line2"
-        bind:value={addressLine2}
-        placeholder="Optional"
-      />
-        <Input
-          label="Town / City"
-          name="town_city"
-          autocomplete="address-level2"
-          bind:value={townCity}
-          required
-          error={form?.addressError && !townCity ? 'Required' : ''}
-        />
-        <Input
-          label="Postcode"
-          name="postcode"
-          autocomplete="postal-code"
-          bind:value={postcode}
-          required
-          error={form?.addressError && !postcode ? 'Required' : ''}
-        />
 
       {#if form?.addressError}
         <p class="form-error" role="alert">{form.addressError}</p>
